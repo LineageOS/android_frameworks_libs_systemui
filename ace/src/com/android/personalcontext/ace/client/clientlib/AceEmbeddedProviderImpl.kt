@@ -19,6 +19,7 @@ import android.content.Context
 import android.service.personalcontext.insight.ContextInsight
 import android.view.SurfaceControlViewHost.SurfacePackage
 import android.view.SurfaceView
+import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -37,11 +38,17 @@ class AceEmbeddedProviderImpl(
     override suspend fun connect(
         context: Context,
         inputs: AceEmbeddedInputs,
+        embeddedSessionUuid: UUID,
         onSizeChange: (AceEmbeddedUiSize) -> Unit,
         onInsight: (ContextInsight) -> Unit,
         session: suspend AceEmbeddedSessionScope.(SurfacePackage) -> Nothing,
     ): Nothing {
-        AceEmbeddedSessionImpl(backgroundScope, timeout, invalidatePreviousHintOnUpdate)
+        AceEmbeddedSessionImpl(
+                backgroundScope,
+                timeout,
+                invalidatePreviousHintOnUpdate,
+                embeddedSessionUuid,
+            )
             .withConnection(context, inputs, onSizeChange, onInsight) { session(it) }
     }
 

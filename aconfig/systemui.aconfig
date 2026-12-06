@@ -10,6 +10,13 @@ flag {
 }
 
 flag {
+    name: "app_launch_quick_affordances"
+    namespace: "systemui"
+    description: "Ability to add and launch apps and app shortcuts via lockscreen quick affordances."
+    bug: "521865262"
+}
+
+flag {
     name: "blueflax_first_phase"
     namespace: "systemui"
     description: "Enable Blueflax feature first phase."
@@ -17,20 +24,10 @@ flag {
 }
 
 flag {
-    name: "bouncer_area_exclusion"
-    namespace : "systemui"
-    description : "Exclusion List to calculated a default bouncer region on dream"
-    bug : "327003425"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "brightness_dialog_on_system_user"
+    name: "brightness_system_ui_dialog"
     namespace: "systemui"
-    description: "Launches BrightnessDialog always on System user from Settings"
-    bug: "411698713"
+    description: "Enables the new Brightness Dialog as a SystemUiDialog"
+    bug: "490475922"
     metadata {
          purpose: PURPOSE_BUGFIX
     }
@@ -44,17 +41,27 @@ flag {
 }
 
 flag {
-  name: "cursor_hot_corner"
-  namespace: "systemui"
-  description: "Enables hot corner navigation by cursor"
-  bug: "397182595"
+    name: "disable_cts_on_biometric_prompt"
+    namespace: "systemui"
+    description: "Disables Circle to Search when BiometricPrompt is showing."
+    bug: "479111301"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
-  name: "enable_ai_clocks"
-  namespace: "systemui"
-  description: "Enables AI clocks functionality"
-  bug: "493645457"
+    name: "enable_ai_clocks_suggestion"
+    namespace: "systemui"
+    description: "Enables AI clocks suggestion"
+    bug: "517184885"
+}
+
+flag {
+    name: "enable_dynamic_work_profile_icon_via_dpm"
+    namespace: "systemui"
+    description: "Enables dynamically fetching the work profile icon via DevicePolicyManager."
+    bug: "539762422"
 }
 
 flag {
@@ -65,6 +72,13 @@ flag {
     metadata {
         purpose: PURPOSE_BUGFIX
     }
+}
+
+flag {
+    name: "enable_lockscreen_shortcut_enablement_dialog_customization"
+    namespace: "note"
+    description: "Whether the enablement dialog for lockscreen shortcut is customizable with custom title, dismiss button text and styling."
+    bug: "502158129"
 }
 
 flag {
@@ -92,6 +106,16 @@ flag {
 }
 
 flag {
+    name: "enable_surface_shadow"
+    namespace: "systemui"
+    description: "Guards the new custom surface shadow behavior on system ui and launcher"
+    bug: "482027910"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "example_shared_flag"
     namespace: "systemui"
     description: "An Example Flag"
@@ -106,10 +130,10 @@ flag {
 }
 
 flag {
-  name: "extendible_theme_manager"
-  namespace: "launcher"
-  description: "Enables custom theme manager in Launcher and Customization Picker"
-  bug: "381897614"
+    name: "large_screen_container_blur"
+    namespace: "systemui"
+    description: "Enables large screen container blur effects"
+    bug: "480122974"
 }
 
 flag {
@@ -120,10 +144,10 @@ flag {
 }
 
 flag {
-    name: "pan_and_zoom_in_extended_wallpaper_effects"
+    name: "notification_sound_enabled_preference"
     namespace: "systemui"
-    description: "Support pan & zoom for extended wallpaper effects"
-    bug: "417165168"
+    description: "Guards the notification sound enabled preference."
+    bug: "460150646"
 }
 
 flag {
@@ -131,6 +155,16 @@ flag {
     namespace: "systemui"
     description: "Flag for enabling the photo shuffle feature"
     bug: "445051119"
+}
+
+flag {
+    name: "selective_dialog_taskbar_stash"
+    namespace: "systemui"
+    description: "Allows SystemUI dialogs to selectively control taskbar stashing behavior."
+    bug: "386871258"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -145,6 +179,23 @@ flag {
     namespace: "systemui"
     description: "Enable updated design for aqi in Smartspace"
     bug: "435016376"
+    metadata {
+         purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "smartspace_gi_branding"
+    namespace: "systemui"
+    description: "Enable updates for Smartspace GI branding"
+    bug: "496909900"
+}
+
+flag {
+    name: "smartspace_page_indicator_arrows"
+    namespace: "systemui"
+    description: "Support pagination arrows for Smartspace page indicator."
+    bug: "446547048"
     metadata {
          purpose: PURPOSE_BUGFIX
     }
@@ -182,6 +233,13 @@ flag {
     namespace: "systemui"
     description: "Allow the Assistant corner swipe gesture while in 3 button mode"
     bug: "361651619"
+}
+
+flag {
+    name: "tunable"
+    namespace: "systemui"
+    description: "Enable tuning of tunable values"
+    bug: "511114882"
 }
 
 flag {

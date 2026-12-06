@@ -17,6 +17,7 @@
 
 package com.android.personalcontext.ace.client.prototype
 
+import android.service.personalcontext.hint.PublishedContextHint
 import android.service.personalcontext.insight.BundleInsight
 import android.service.personalcontext.insight.ContextInsight
 import android.service.personalcontext.insight.InsightCollection
@@ -27,6 +28,7 @@ import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.Embed
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.EmptyRenderInsightId
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.ExampleEmbeddedInsightId
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.InsightGridId
+import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.LoadingInsightId
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.RenderTokenInsightId
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.ServerSideCloseInsightId
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.WeatherInsightId
@@ -38,9 +40,12 @@ import com.android.personalcontext.ace.client.prototype.embeddedscroll.EmbeddedS
 import com.android.personalcontext.ace.client.prototype.empty.EmptyRenderInsight
 import com.android.personalcontext.ace.client.prototype.example.ExampleEmbeddedInsight
 import com.android.personalcontext.ace.client.prototype.grid.InsightGrid
+import com.android.personalcontext.ace.client.prototype.loading.LoadingInsight
 import com.android.personalcontext.ace.client.prototype.rendertoken.RenderTokenInsight
 import com.android.personalcontext.ace.client.prototype.serversideclose.ServerSideCloseInsight
 import com.android.personalcontext.ace.client.prototype.weather.WeatherInsight
+import com.android.personalcontext.ace.common.builders.bundleInsight
+import com.android.personalcontext.ace.common.builders.insightCollection
 
 private const val PROTOTYPE_INSIGHT_ID_KEY = "prototype_insight_id_key"
 
@@ -71,28 +76,46 @@ object PrototypeInsightUtils {
      * The resulting insight is always an [InsightCollection] where the first element is a
      * [BundleInsight] containing the prototype's ID and data, followed by any child insights.
      */
-    fun <T : PrototypeInsight> T.toContextInsight(): ContextInsight {
+    fun PrototypeInsight.toContextInsight(): ContextInsight {
         val prototype = this
 
-        val data =
-            BundleInsight.Builder()
-                .setInsightTypeName(prototype.id.typeName)
-                .apply {
-                    for (hint in prototype.originHints) addOriginHint(hint)
-                    for (token in prototype.tokens) addToken(token)
+        val header =
+            bundleInsight(
+                    insightTypeName = prototype.id.typeName,
+                    originHints = prototype.originHintsToSerialize,
+                ) {
+                    this.tokens += prototype.tokens
                 }
-                .build()
                 .apply {
                     prototype.exportDataToBundle(dataBundle)
                     dataBundle.putInt(PROTOTYPE_INSIGHT_ID_KEY, prototype.id.uid)
                 }
         val children =
-            prototype.exportInsightsToList().map {
+            prototype.insightsToSerialize.map {
                 it ?: EmptyRenderInsight(emptySet()).toContextInsight()
             }
 
-        return InsightCollection.Builder(listOf(data) + children).build()
+        return insightCollection(listOf(header) + children)
     }
+
+    /**
+     * Insight collections do not have their own origin hints, only those derived from its child
+     * elements.
+     */
+    private val PrototypeInsight.originHintsToSerialize: Collection<PublishedContextHint>
+        get() =
+            when (this) {
+                is PrototypeContextInsight -> originHints
+                is PrototypeInsightCollection -> emptySet()
+            }
+
+    /** Only insight collections can have child insights. */
+    private val PrototypeInsight.insightsToSerialize: List<ContextInsight?>
+        get() =
+            when (this) {
+                is PrototypeContextInsight -> emptyList()
+                is PrototypeInsightCollection -> exportInsightsToList().map { it.insight }
+            }
 
     /**
      * Deserializes a [ContextInsight] back into a specific [PrototypeInsight] implementation.
@@ -125,14 +148,29 @@ object PrototypeInsightUtils {
                 ServerSideCloseInsightId -> ServerSideCloseInsight
                 RenderTokenInsightId -> RenderTokenInsight
                 ClientSignalInsightId -> ClientSignalInsight
+                LoadingInsightId -> LoadingInsight
             }
 
-        return creator.create(data.dataBundle, children, originHints)
+        return creator.create(data.dataBundle, children, originHints ?: emptySet())
     }
 
     /** Deserialize a [ContextInsight] back into a [PrototypeInsight] as [T], if possible. */
     @JvmName("toTypedPrototypeInsight")
     inline fun <reified T : PrototypeInsight> ContextInsight.toPrototypeInsight(): T? {
+        return toPrototypeInsight() as? T
+    }
+
+    /** Deserialize a [ContextInsight] back into a [PrototypeInsightCollection], if possible. */
+    fun ContextInsight.toPrototypeInsightCollection(): PrototypeInsightCollection? {
+        return toPrototypeInsight() as? PrototypeInsightCollection
+    }
+
+    /**
+     * Deserialize a [ContextInsight] back into a [PrototypeInsightCollection] as [T], if possible.
+     */
+    @JvmName("toTypedPrototypeInsightCollection")
+    inline fun <reified T : PrototypeInsightCollection> ContextInsight
+        .toPrototypeInsightCollection(): T? {
         return toPrototypeInsight() as? T
     }
 

@@ -17,40 +17,32 @@
 
 package com.android.personalcontext.ace.visualizer.compat
 
-import android.service.personalcontext.insight.BundleInsight
 import android.service.personalcontext.insight.ContextInsight
-import android.service.personalcontext.insight.InsightCollection
 
-/** Note: Before accessing any of the vals, first check [isCardInsight]. */
 interface CardInsightCompat {
 
-    /** Whether the [ContextInsight] is a card insight. */
-    fun ContextInsight.isCardInsight(): Boolean =
-        ((this as? InsightCollection)?.insights?.firstOrNull() as? BundleInsight)
-            ?.insightTypeName == "CardInsight" &&
-            runCatching { title }.isSuccess &&
-            runCatching { header }.isSuccess &&
-            runCatching { body }.isSuccess &&
-            runCatching { footer }.isSuccess &&
-            runCatching { actions }.isSuccess
+  /**
+   * Runs the [block] if [insight] is a card insight, providing the safely validated insight as a
+   * parameter to the lambda. Returns null if it is not a card insight.
+   */
+  fun <T> ifCardInsight(insight: ContextInsight, block: (SafeCardInsight) -> T): T? = null
+
+  /** A safe wrapper that exposes properties for the card insight. */
+  interface SafeCardInsight {
 
     /** Returns the title of this card insight. */
-    val ContextInsight.title: ContextInsight?
-        get() = (this as InsightCollection).insights.getOrNull(1)
+    val title: ContextInsight?
 
     /** Returns the header of this card insight. */
-    val ContextInsight.header: ContextInsight?
-        get() = (this as InsightCollection).insights.getOrNull(2)
+    val header: ContextInsight?
 
     /** Returns the body of this card insight. */
-    val ContextInsight.body: ContextInsight
-        get() = (this as InsightCollection).insights[3]
+    val body: ContextInsight
 
     /** Returns the footer of this card insight. */
-    val ContextInsight.footer: ContextInsight?
-        get() = (this as InsightCollection).insights.getOrNull(4)
+    val footer: ContextInsight?
 
     /** Returns the actions of this card insight. */
-    val ContextInsight.actions: ContextInsight?
-        get() = (this as InsightCollection).insights.getOrNull(5)
+    val actions: ContextInsight?
+  }
 }

@@ -14,15 +14,19 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package com.android.test.tracing.coroutines
 
 import com.android.app.tracing.coroutines.launchTraced
 import com.android.app.tracing.coroutines.traceCoroutine
 import com.android.app.tracing.coroutines.traceThreadLocal
 import com.android.app.tracing.coroutines.withContextTraced
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -110,7 +114,9 @@ class MultiThreadedCoroutineTracingTest : TestBase() {
                     expect(2, "1^", "parent-span", "1^:1^")
                     traceCoroutine("child-span") {
                         expect(3, "1^", "parent-span", "1^:1^", "child-span")
-                        delay(10) // <-- delay will give parent a chance to restore its context
+                        delay(
+                            10.milliseconds
+                        ) // <-- delay will give parent a chance to restore its context
                         // After a delay, the parent resumes, finishing its trace section, so we are
                         // left with only those in the child's scope
                         expect(5, "1^:1^", "child-span")
@@ -204,13 +210,13 @@ class MultiThreadedCoroutineTracingTest : TestBase() {
     fun nestedTraceSectionsMultiThreaded() = runTest {
         launchTraced("launch#1", bgThread1) {
             expect("1^:1^launch#1")
-            delay(1L)
+            delay(1.milliseconds)
             traceCoroutine("span-1") { expect("1^:1^launch#1", "span-1") }
             expect("1^:1^launch#1")
             expect("1^:1^launch#1")
             launchTraced("launch#2", bgThread2) {
                 expect("1^:1^launch#1:1^launch#2")
-                delay(1L)
+                delay(1.milliseconds)
                 traceCoroutine("span-2") { expect("1^:1^launch#1:1^launch#2", "span-2") }
                 expect("1^:1^launch#1:1^launch#2")
                 expect("1^:1^launch#1:1^launch#2")

@@ -13,34 +13,32 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+@file:Suppress("FlaggedApi", "NewApi")
+
 package com.android.personalcontext.ace.client.prototype.weather
 
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.service.personalcontext.hint.PublishedContextHint
-import android.service.personalcontext.insight.BundleInsight
 import android.service.personalcontext.insight.ContextInsight
-import com.android.personalcontext.ace.client.prototype.PrototypeInsight
+import com.android.personalcontext.ace.client.prototype.PrototypeContextInsight
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.WeatherInsightId
+import com.android.personalcontext.ace.common.builders.bundleInsight
 import java.time.Instant
 
 /** An insight for the Weather. */
-@SuppressWarnings("FlaggedApi", "NewApi")
 data class WeatherInsight(
     val chipContents: List<ChipContent>,
-    override val originHints: Set<PublishedContextHint>,
-) : PrototypeInsight(WeatherInsightId, this) {
+    override val originHints: Collection<PublishedContextHint>,
+) : PrototypeContextInsight(WeatherInsightId, this) {
 
     override fun exportDataToBundle(bundle: Bundle) {
         ChipContent.toBundle(bundle, chipContents)
     }
 
-    companion object : Creator {
+    companion object : PrototypeContextInsightCreator() {
 
-        override fun create(
-            bundle: Bundle,
-            insights: List<ContextInsight?>,
-            originHints: Set<PublishedContextHint>,
-        ): PrototypeInsight =
+        override fun create(bundle: Bundle, originHints: Set<PublishedContextHint>) =
             WeatherInsight(chipContents = ChipContent.fromBundle(bundle), originHints = originHints)
     }
 
@@ -70,15 +68,24 @@ data class WeatherInsight(
         val startTime: Instant? = null,
         val endTime: Instant? = null,
         val eventTitle: String? = null, // Title shows in the detailed description page.
+
+        /* Dynamic image/icon passed from parent template producers. */
+        val image: Bitmap? = null,
     ) {
 
-        fun toContextInsight(): ContextInsight {
+        fun toContextInsight(originHints: Set<PublishedContextHint> = emptySet()): ContextInsight {
             val bundle = Bundle()
             toBundle(bundle, listOf(this))
-            return BundleInsight.Builder().setDataBundle(bundle).build()
+            return bundleInsight(
+                insightTypeName = WEATHER_CHIP_INSIGHT_TYPE_NAME,
+                originHints = originHints,
+            ) {
+                dataBundle = bundle
+            }
         }
 
         companion object {
+            private const val WEATHER_CHIP_INSIGHT_TYPE_NAME = "WeatherChipInsight"
             private const val KEY_TITLES = "titles"
             private const val KEY_SUBTITLES = "sub_titles"
             private const val KEY_LOCATION_NAMES = "location_names"
@@ -90,6 +97,7 @@ data class WeatherInsight(
             private const val KEY_START_TIMES = "start_times"
             private const val KEY_END_TIMES = "end_times"
             private const val KEY_EVENT_TITLES = "event_titles"
+            private const val KEY_IMAGES = "images"
 
             fun toBundle(bundle: Bundle, contents: List<ChipContent>) {
                 bundle.putStringArrayList(KEY_TITLES, ArrayList(contents.map { it.title }))
@@ -121,6 +129,7 @@ data class WeatherInsight(
                     KEY_EVENT_TITLES,
                     ArrayList(contents.map { it.eventTitle }),
                 )
+                bundle.putParcelableArrayList(KEY_IMAGES, ArrayList(contents.map { it.image }))
             }
 
             @Suppress("UNCHECKED_CAST", "DEPRECATION")
@@ -149,6 +158,7 @@ data class WeatherInsight(
                         it?.let { Instant.ofEpochMilli(it) }
                     } ?: return emptyList()
                 val eventTitles = bundle.getStringArrayList(KEY_EVENT_TITLES) ?: return emptyList()
+                val images = bundle.getParcelableArrayList<Bitmap>(KEY_IMAGES)
 
                 val sizes =
                     listOf(
@@ -181,6 +191,7 @@ data class WeatherInsight(
                             startTimes[i],
                             endTimes[i],
                             eventTitles[i],
+                            images?.getOrNull(i),
                         )
                     )
                 }

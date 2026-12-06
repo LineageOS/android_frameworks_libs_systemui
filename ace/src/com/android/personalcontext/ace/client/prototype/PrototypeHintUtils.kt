@@ -19,26 +19,48 @@ package com.android.personalcontext.ace.client.prototype
 
 import android.service.personalcontext.hint.BundleHint
 import android.service.personalcontext.hint.ContextHint
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.AaCardMetadataHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.AppLifecycleHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.BlueflaxMetadataHintId
 import com.android.personalcontext.ace.client.prototype.PrototypeHintId.ClientSignalHintId
 import com.android.personalcontext.ace.client.prototype.PrototypeHintId.ContactHintId
 import com.android.personalcontext.ace.client.prototype.PrototypeHintId.CrossDeviceIntentHintId
 import com.android.personalcontext.ace.client.prototype.PrototypeHintId.DialerClickEventHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.DialerMetadataHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.DoNotRepublishHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.EmbeddedSessionHintId
 import com.android.personalcontext.ace.client.prototype.PrototypeHintId.EntityTypeHintId
 import com.android.personalcontext.ace.client.prototype.PrototypeHintId.ExampleEmbeddedHintId
-import com.android.personalcontext.ace.client.prototype.PrototypeHintId.RichCardHintId
-import com.android.personalcontext.ace.client.prototype.PrototypeHintId.RichCardLiveDataHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.GboardHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.KeyEventHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.LookupHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.MessageMetadataHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.RenderTokenHintId
+import com.android.personalcontext.ace.client.prototype.PrototypeHintId.ThemeHintId
 import com.android.personalcontext.ace.client.prototype.PrototypeHintId.VisualMetadataHintId
 import com.android.personalcontext.ace.client.prototype.PrototypeHintId.WeatherHintId
-import com.android.personalcontext.ace.client.prototype.call.DialerClickEventHint
+import com.android.personalcontext.ace.client.prototype.aacard.AaCardMetadataHint
+import com.android.personalcontext.ace.client.prototype.applifecycle.AppLifecycleHint
+import com.android.personalcontext.ace.client.prototype.blueflax.BlueflaxMetadataHint
 import com.android.personalcontext.ace.client.prototype.clientsignal.ClientSignalHint
 import com.android.personalcontext.ace.client.prototype.contact.ContactHint
 import com.android.personalcontext.ace.client.prototype.crossdevice.CrossDeviceIntentHint
+import com.android.personalcontext.ace.client.prototype.dialer.DialerMetadataHint
 import com.android.personalcontext.ace.client.prototype.entitytype.EntityTypeHint
 import com.android.personalcontext.ace.client.prototype.example.ExampleEmbeddedHint
+import com.android.personalcontext.ace.client.prototype.gboard.GboardHint
+import com.android.personalcontext.ace.client.prototype.gboard.KeyEventHint
+import com.android.personalcontext.ace.client.prototype.lookup.LookupHint
+import com.android.personalcontext.ace.client.prototype.message.MessageMetadataHint
 import com.android.personalcontext.ace.client.prototype.metadata.VisualMetadataHint
-import com.android.personalcontext.ace.client.prototype.richcard.RichCardHint
-import com.android.personalcontext.ace.client.prototype.richcard.RichCardLiveDataHint
+import com.android.personalcontext.ace.client.prototype.rendertoken.RenderTokenHint
+import com.android.personalcontext.ace.client.prototype.republish.DoNotRepublishHint
+import com.android.personalcontext.ace.client.prototype.session.EmbeddedSessionHint
+import com.android.personalcontext.ace.client.prototype.theme.ThemeHint
 import com.android.personalcontext.ace.client.prototype.weather.WeatherHint
+import com.android.personalcontext.ace.common.builders.HintFilterKt
+import com.android.personalcontext.ace.common.builders.HintFilterKt.HintFilterDslMarker
+import com.android.personalcontext.ace.common.builders.bundleHint
 
 private const val PROTOTYPE_HINT_ID_KEY = "prototype_hint_id_key"
 
@@ -48,7 +70,7 @@ object PrototypeHintUtils {
     fun <T : PrototypeHint> T.toContextHint(): ContextHint {
         val prototype = this
 
-        return BundleHint.Builder().setHintTypeName(prototype.id.typeName).build().apply {
+        return bundleHint(prototype.id.typeName).apply {
             prototype.exportDataToBundle(dataBundle)
             dataBundle.putInt(PROTOTYPE_HINT_ID_KEY, prototype.id.uid)
         }
@@ -65,17 +87,29 @@ object PrototypeHintUtils {
             when (id) {
                 ExampleEmbeddedHintId -> ExampleEmbeddedHint
                 WeatherHintId -> WeatherHint
-                DialerClickEventHintId -> DialerClickEventHint
+                @Suppress("DEPRECATION_ERROR") DialerClickEventHintId -> null
                 CrossDeviceIntentHintId -> CrossDeviceIntentHint
-                RichCardHintId -> RichCardHint
-                RichCardLiveDataHintId -> RichCardLiveDataHint
                 ContactHintId -> ContactHint
                 EntityTypeHintId -> EntityTypeHint
                 ClientSignalHintId -> ClientSignalHint
                 VisualMetadataHintId -> VisualMetadataHint
+                RenderTokenHintId -> RenderTokenHint
+                DoNotRepublishHintId -> DoNotRepublishHint
+                LookupHintId -> LookupHint
+                ThemeHintId -> ThemeHint
+                DialerMetadataHintId -> DialerMetadataHint
+                MessageMetadataHintId -> MessageMetadataHint
+                BlueflaxMetadataHintId -> BlueflaxMetadataHint
+                GboardHintId -> GboardHint
+                KeyEventHintId -> KeyEventHint
+                AppLifecycleHintId -> AppLifecycleHint
+                EmbeddedSessionHintId -> EmbeddedSessionHint
+                AaCardMetadataHintId -> AaCardMetadataHint
+
+                else -> null
             }
 
-        return creator.create(dataBundle)
+        return creator?.create(dataBundle)
     }
 
     /** Converts a [ContextHint] back into a [PrototypeHint] as [T], if possible. */
@@ -90,4 +124,8 @@ object PrototypeHintUtils {
     inline fun <reified T : PrototypeHint> ContextHint.isPrototypeHint(): Boolean {
         return toPrototypeHint() is T
     }
+
+    /** Adds a filter that matches a specific [PrototypeHint] using its [PrototypeHintId]. */
+    @HintFilterDslMarker
+    fun HintFilterKt.FilterScope.prototypeHint(id: PrototypeHintId) = bundleHint(id.typeName)
 }

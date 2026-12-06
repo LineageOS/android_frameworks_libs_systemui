@@ -31,7 +31,8 @@ import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedOverlap
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedZOrderOverrideValue
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedZOrderOverrideValue.ForceBehind
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedZOrderOverrideValue.ForceOnTop
-import com.android.personalcontext.ace.client.clientsdk.state.NullableRect
+import com.android.personalcontext.ace.client.clientsdk.utils.NullableRect
+import java.util.UUID
 
 /**
  * Manages the Z-order compositing state of an [AceEmbeddedSurfaceView].
@@ -140,6 +141,26 @@ class AceEmbeddedOverlapStateImpl(
             OnTop -> "OnTop"
             else -> "Unknown"
         }
+    }
+}
+
+/**
+ * Temporarily overrides the z-order of the [AceEmbeddedSurfaceView] for the duration of the suspend
+ * fun [block].
+ *
+ * @param value The temporary z-order override value.
+ * @param block The suspend block to execute with the override in place.
+ */
+suspend fun AceEmbeddedOverlapState.withZOrderOverride(
+    value: AceEmbeddedZOrderOverrideValue,
+    block: suspend () -> Unit,
+) {
+    val key = UUID.randomUUID().toString()
+    try {
+        setZOrderOverride(key) { value }
+        block()
+    } finally {
+        setZOrderOverride(key) { AceEmbeddedZOrderOverrideValue.None }
     }
 }
 

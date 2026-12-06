@@ -18,25 +18,26 @@
 package com.android.personalcontext.ace.client.clientsdk.state
 
 import android.content.Context
-import android.graphics.Color
-import android.service.personalcontext.hint.ContextHint
 import android.service.personalcontext.insight.ContextInsight
 import android.util.Log
-import androidx.annotation.StyleRes
-import androidx.compose.runtime.Stable
-import androidx.core.view.ViewCompat.ScrollAxis
 import com.android.personalcontext.ace.client.clientlib.AceEmbeddedInputs
-import com.android.personalcontext.ace.client.clientlib.AceEmbeddedMeasureSpec
 import com.android.personalcontext.ace.client.clientlib.AceEmbeddedProvider
 import com.android.personalcontext.ace.client.clientlib.AceEmbeddedUiSize
+import com.android.personalcontext.ace.client.clientlib.ClientSideCancelException
+import com.android.personalcontext.ace.client.clientlib.ClientSideCloseException
 import com.android.personalcontext.ace.client.clientlib.ServerSideCloseException
 import com.android.personalcontext.ace.client.clientlib.SessionErrorException
+import com.android.personalcontext.ace.client.clientlib.SessionNotAvailableException
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Error
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Hidden
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Pending
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Retryable
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Shown
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Suspended
+import com.android.personalcontext.ace.client.prototype.PrototypeInsightUtils.isPrototypeInsight
+import com.android.personalcontext.ace.client.prototype.serversideclose.ServerSideCloseInsight
+import com.android.personalcontext.ace.common.MetaTags.ACE_EMBEDDED_TAG
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -52,7 +53,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -61,7 +61,6 @@ import kotlinx.coroutines.launch
  * The embedded ACE session state of a [AceEmbeddedSurfaceView], allows for observing and
  * controlling the embedded ACE session.
  */
-@Stable
 interface AceEmbeddedSessionState {
 
     /** Ui state of the embedded ACE session. */
@@ -83,8 +82,16 @@ interface AceEmbeddedSessionState {
      * `Pending.Connecting`, then `Shown.Available` and `Shown.Connected`, but can also sometimes
      * change to `Shown.ClientCancelled`, `Error.ServerCancelled` or `Retryable.ServerError` in
      * exceptional cases.
+     *
+     * @param initialInputs A lambda providing the initial inputs, only used if [update] has not
+     *   been called yet to provide initial inputs.
      */
-    fun connect(context: Context)
+    fun connect(
+        context: Context,
+        initialInputs: () -> AceEmbeddedInputs = {
+            error("Missing inputs from update(), and you did not provide initialInputs.")
+        },
+    )
 
     /**
      * This is typically called by [AceEmbeddedSurfaceView] when its parameters update. Only call
@@ -95,41 +102,21 @@ interface AceEmbeddedSessionState {
      * Generally, external callers should prefer to pass inputs into the [AceEmbeddedSurfaceView]
      * composable directly instead.
      */
-    fun update(
-        hints: Set<ContextHint>,
-        width: AceEmbeddedMeasureSpec,
-        height: AceEmbeddedMeasureSpec,
-        backgroundColor: Color,
-        @ScrollAxis nestedScrollAxes: Int,
-        nestedScrollAxisLocked: Boolean,
-        shouldBlur: Boolean,
-        @StyleRes themeResourceId: Int,
-    )
+    fun update(inputs: AceEmbeddedInputs)
 
     /**
      * This is typically called by [AceEmbeddedSurfaceView] when its SurfaceView leaves the
-     * composition, eg: when it is scrolled off-screen and recycled. Only call this manually if you
-     * want low-level control over the embedded ACE session.
+     * composition, eg: when it is scrolled off-screen and recycled. It can also be called manually
+     * to disconnect the ACE embedded session while keeping [AceEmbeddedSurfaceView] in your
+     * composition. Should be followed with [connect] when the SurfaceView returns to the
+     * composition.
      *
-     * This disconnects from the embedded ACE session. Can be followed with [connect] when the
-     * SurfaceView scrolls back on-screen.
+     * When closing the session manually, it's often simpler to just remove the
+     * [AceEmbeddedSurfaceView] from your composition rather than calling this method.
      *
-     * The [AceEmbeddedUiVisibility] state may change to `Shown.ClientCancelled`.
+     * The [AceEmbeddedUiVisibility] state will change to a new state depending on the [cause].
      */
-    fun cancel(onCancelled: () -> Unit = {})
-
-    /**
-     * This is not called by [AceEmbeddedSurfaceView], but can be called manually to change the
-     * state back to `Hidden` while keeping [AceEmbeddedSurfaceView] in your composition.
-     *
-     * It's often simpler to just remove the [AceEmbeddedSurfaceView] from your composition rather
-     * than calling this method.
-     *
-     * This also disconnects from the embedded ACE. Can be followed with [connect].
-     *
-     * The [AceEmbeddedUiVisibility] state will change to `Hidden.Closed`.
-     */
-    fun close()
+    fun close(cause: CancellationException? = null)
 }
 
 class AceEmbeddedSessionStateImpl(
@@ -157,7 +144,7 @@ class AceEmbeddedSessionStateImpl(
 
     private var job: Job? = null
 
-    override fun connect(context: Context) {
+    override fun connect(context: Context, initialInputs: () -> AceEmbeddedInputs) {
         when (_uiStateFlow.value.visibility) {
             is Hidden -> {}
             is Pending -> return
@@ -172,27 +159,32 @@ class AceEmbeddedSessionStateImpl(
             return
         }
 
-        Log.i(TAG, "[AceEmbeddedLifecycle] Client-sdk running connect()")
-        _uiStateFlow.update { state -> state.copy(visibility = Pending.PendingInputs) }
+        Log.i(TAG, "Client-sdk running connect() [$ACE_EMBEDDED_TAG]")
+        updateUiState(visibility = Pending.PendingInputs)
 
         job =
             coroutineScope.launch(CoroutineName("prepareDelegatedUiSession()")) {
                 try {
-                    val inputs = inputsFlow.first()
+                    val inputs = inputsFlow.replayCache.firstOrNull() ?: initialInputs()
 
-                    _uiStateFlow.update { state -> state.copy(visibility = Pending.Connecting) }
+                    updateUiState(visibility = Pending.Connecting)
 
-                    Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk connecting: $inputs")
+                    Log.d(TAG, "Client-sdk connecting: $inputs [$ACE_EMBEDDED_TAG]")
                     provider.connect(
                         context = context,
                         inputs = inputs,
-                        onSizeChange = { _uiStateFlow.update { state -> state.copy(size = it) } },
-                        onInsight = _insightFlow::tryEmit,
+                        embeddedSessionUuid = _uiStateFlow.value.embeddedSessionUuid,
+                        onSizeChange = { updateUiState(size = it) },
+                        onInsight = { insight ->
+                            if (insight.isPrototypeInsight<ServerSideCloseInsight>()) {
+                                handleServerSideClose()
+                            } else {
+                                val unused = _insightFlow.tryEmit(insight)
+                            }
+                        },
                     ) { surfacePackage ->
-                        Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk connect() is connected.")
-                        _uiStateFlow.update { state ->
-                            state.copy(visibility = Shown.Connected(surfacePackage))
-                        }
+                        Log.d(TAG, "Client-sdk connect() is connected [$ACE_EMBEDDED_TAG]")
+                        updateUiState(visibility = Shown.Connected(surfacePackage))
 
                         // We want to call update() on strictly new values of inputsFlow. We drop(1)
                         // to
@@ -205,81 +197,41 @@ class AceEmbeddedSessionStateImpl(
                             .distinctUntilChanged()
                             .drop(1)
                             .collectLatest { update ->
-                                Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk updating: $update")
+                                Log.d(TAG, "Client-sdk updating: $update [$ACE_EMBEDDED_TAG]")
 
-                                _uiStateFlow.update { state ->
-                                    state.copy(visibility = Shown.Updating(surfacePackage))
-                                }
+                                updateUiState(visibility = Shown.Updating(surfacePackage))
                                 update(inputs = update)
 
-                                Log.d(
-                                    TAG,
-                                    "[AceEmbeddedLifecycle] Client-sdk update() is complete.",
-                                )
-                                _uiStateFlow.update { state ->
-                                    state.copy(visibility = Shown.Connected(surfacePackage))
-                                }
+                                Log.d(TAG, "Client-sdk update() is complete [$ACE_EMBEDDED_TAG]")
+                                updateUiState(visibility = Shown.Connected(surfacePackage))
                             }
 
                         awaitCancellation()
                     }
                 } catch (e: Throwable) {
-                    val cancellationCause = (e as? CancellationException)?.cause
+                    val cause = (e as? CancellationException)?.cause ?: e
 
-                    when {
-                        // Server-side close.
-                        cancellationCause is ServerSideCloseException -> {
-                            val session = cancellationCause.session
-                            Log.i(
-                                TAG,
-                                "[AceEmbeddedLifecycle] Client-sdk connect() received server-side close: $session.",
-                            )
+                    Log.w(TAG, "Client-sdk connect() catch exception: $cause [$ACE_EMBEDDED_TAG]")
 
-                            _uiStateFlow.update { state ->
-                                state.copy(visibility = Hidden.ServerClosed)
-                            }
+                    val newVisibility =
+                        when (cause) {
+                            is ServerSideCloseException -> Hidden.ServerClosed
+                            is ClientSideCloseException -> Hidden.ClientClosed
+                            is ClientSideCancelException -> Suspended.ClientCancelled
+                            is SessionNotAvailableException -> Error.NotAvailable
+                            is SessionErrorException -> Error.ServerError(cause.cause)
+                            else -> Error.ClientError(cause)
                         }
 
-                        // Server-side error.
-                        cancellationCause is SessionErrorException -> {
-                            val serverError = cancellationCause.cause
-                            Log.w(
-                                TAG,
-                                "[AceEmbeddedLifecycle] Client-sdk connect() received server-side error: $serverError.",
-                            )
+                    updateUiState(visibility = newVisibility)
 
-                            _uiStateFlow.update { state ->
-                                state.copy(visibility = Error.ServerError(serverError))
-                            }
-                        }
-
-                        // Client-side cancel.
-                        e is CancellationException -> {
-                            Log.i(
-                                TAG,
-                                "[AceEmbeddedLifecycle] Client-sdk connect() received client-side cancel: $cancellationCause.",
-                            )
-
-                            _uiStateFlow.update { state ->
-                                state.copy(visibility = Suspended.ClientCancelled)
-                            }
-                        }
-
-                        // Client-side error.
-                        else -> {
-                            Log.e(
-                                TAG,
-                                "[AceEmbeddedLifecycle] Client-sdk connect() received client-side error: $e.",
-                            )
-
-                            _uiStateFlow.update { state ->
-                                state.copy(visibility = Error.ClientError(e))
-                            }
-                        }
+                    if (newVisibility is Error || newVisibility is Hidden) {
+                        updateUiState(size = AceEmbeddedUiSize(0, 0))
                     }
-
-                    if (_uiStateFlow.value.visibility is Error) {
-                        _uiStateFlow.update { state -> state.copy(size = AceEmbeddedUiSize(0, 0)) }
+                    if (newVisibility is Hidden || newVisibility is Error) {
+                        _uiStateFlow.update { state ->
+                            state.copy(embeddedSessionUuid = UUID.randomUUID())
+                        }
                     }
 
                     if (e is CancellationException) {
@@ -291,51 +243,45 @@ class AceEmbeddedSessionStateImpl(
             }
     }
 
-    override fun update(
-        hints: Set<ContextHint>,
-        width: AceEmbeddedMeasureSpec,
-        height: AceEmbeddedMeasureSpec,
-        backgroundColor: Color,
-        @ScrollAxis nestedScrollAxes: Int,
-        nestedScrollAxisLocked: Boolean,
-        shouldBlur: Boolean,
-        @StyleRes themeResourceId: Int,
-    ) {
-        Log.i(TAG, "[AceEmbeddedLifecycle] Client-sdk running update()")
+    override fun update(inputs: AceEmbeddedInputs) {
+        Log.i(TAG, "Client-sdk running update() [$ACE_EMBEDDED_TAG]")
 
-        val unused =
-            inputsFlow.tryEmit(
-                AceEmbeddedInputs(
-                    hints = hints,
-                    width = width,
-                    height = height,
-                    backgroundColor = backgroundColor,
-                    nestedScrollAxes = nestedScrollAxes,
-                    nestedScrollAxisLocked = nestedScrollAxisLocked,
-                    shouldBlur = shouldBlur,
-                    themeResourceId = themeResourceId,
-                )
-            )
+        val unused = inputsFlow.tryEmit(inputs)
     }
 
-    override fun cancel(onCancelled: () -> Unit) {
-        Log.i(TAG, "[AceEmbeddedLifecycle] Client-sdk running reset()")
-        job.cancelAndNotify(onCancelled)
+    override fun close(cause: CancellationException?) {
+        Log.i(TAG, "Client-sdk running close() [$ACE_EMBEDDED_TAG]")
+        job?.cancel(cause ?: ClientSideCloseException())
         job = null
     }
 
-    override fun close() {
-        Log.i(TAG, "[AceEmbeddedLifecycle] Client-sdk running close()")
-        cancel { _uiStateFlow.update { state -> state.copy(visibility = Hidden.ClientClosed) } }
+    private fun handleServerSideClose() {
+        val currentVisibility = _uiStateFlow.value.visibility
+        if (currentVisibility is Shown) {
+            Log.i(
+                TAG,
+                "Client-sdk received ServerSideCloseInsight, transitioning to Shown.ServerClosing [$ACE_EMBEDDED_TAG]",
+            )
+            updateUiState(visibility = Shown.ServerClosing(currentVisibility.surfacePackage))
+        } else {
+            Log.i(
+                TAG,
+                "Client-sdk received ServerSideCloseInsight when not Shown, closing [$ACE_EMBEDDED_TAG]",
+            )
+            close(ServerSideCloseException())
+        }
     }
 
-    private fun Job?.cancelAndNotify(onCancelled: () -> Unit) {
-        if (this == null) {
-            onCancelled()
-            return
-        }
-        invokeOnCompletion { onCancelled() }
-        cancel()
+    private fun updateUiState(size: AceEmbeddedUiSize) {
+        Log.v(TAG, "Client-sdk updateUiState(size = $size) [$ACE_EMBEDDED_TAG]")
+
+        _uiStateFlow.update { state -> state.copy(size = size) }
+    }
+
+    private fun updateUiState(visibility: AceEmbeddedUiVisibility) {
+        Log.v(TAG, "Client-sdk updateUiState(visibility = $visibility) [$ACE_EMBEDDED_TAG]")
+
+        _uiStateFlow.update { state -> state.copy(visibility = visibility) }
     }
 
     companion object {
@@ -350,8 +296,11 @@ class AceEmbeddedSessionStateImpl(
  * @property visibility The visibility state of the embedded ACE session. Observe this to adjust
  *   your native UI to match the state of the [AceEmbeddedSurfaceView].
  * @property size The current remote size of the embedded ACE UI, or `null` if not yet determined.
+ * @property embeddedSessionUuid The unique embedded session identifier, stable across
+ *   [Suspended.ClientCancelled].
  */
 data class AceEmbeddedUiState(
     val visibility: AceEmbeddedUiVisibility = Hidden.Uninitialized,
     val size: AceEmbeddedUiSize? = null,
+    val embeddedSessionUuid: UUID = UUID.randomUUID(),
 )

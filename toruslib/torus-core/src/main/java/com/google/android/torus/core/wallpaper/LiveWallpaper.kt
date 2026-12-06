@@ -16,7 +16,9 @@
 
 package com.google.android.torus.core.wallpaper
 
+import android.annotation.Hide
 import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.app.wallpaper.WallpaperDescription
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -32,6 +34,7 @@ import android.view.SurfaceHolder
 import com.google.android.torus.core.content.ConfigurationChangeListener
 import com.google.android.torus.core.engine.TorusEngine
 import com.google.android.torus.core.engine.listener.TorusTouchListener
+import com.google.android.torus.core.engine.listener.UpdateDescriptionListener
 import com.google.android.torus.core.wallpaper.listener.LiveWallpaperEventListener
 import com.google.android.torus.core.wallpaper.listener.LiveWallpaperKeyguardEventListener
 import java.io.FileDescriptor
@@ -292,6 +295,13 @@ abstract class LiveWallpaper : WallpaperService() {
             return wallpaperEngine.applyWallpaper(which)
         }
 
+        @Hide
+        override fun updateDescription(description: WallpaperDescription) {
+            if (wallpaperEngine is UpdateDescriptionListener) {
+                (wallpaperEngine as UpdateDescriptionListener).onUpdateDescription(description)
+            }
+        }
+
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
 
@@ -429,6 +439,9 @@ abstract class LiveWallpaper : WallpaperService() {
                 COMMAND_KEYGUARD_APPEARING -> {
                     onKeyguardAppearing()
                 }
+                WallpaperManager.COMMAND_TAP -> {
+                    onTap(x, y)
+                }
             }
 
             if (resultRequested) return extras
@@ -524,6 +537,12 @@ abstract class LiveWallpaper : WallpaperService() {
         fun onLockscreenFocalAreaTap(x: Int, y: Int) {
             if (wallpaperEngine is TorusTouchListener) {
                 (wallpaperEngine as TorusTouchListener).onLockscreenFocalAreaTap(x, y)
+            }
+        }
+
+        fun onTap(x: Int, y: Int) {
+            if (wallpaperEngine is LiveWallpaperEventListener) {
+                (wallpaperEngine as LiveWallpaperEventListener).onTap(x, y)
             }
         }
     }

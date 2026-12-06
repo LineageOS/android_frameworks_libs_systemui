@@ -13,39 +13,39 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+@file:Suppress("FlaggedApi", "NewApi")
+
 package com.android.personalcontext.ace.client.prototype.rendertoken
 
 import android.os.Bundle
 import android.service.personalcontext.RenderToken
 import android.service.personalcontext.hint.PublishedContextHint
-import android.service.personalcontext.insight.ContextInsight
 import androidx.core.os.BundleCompat
-import com.android.personalcontext.ace.client.prototype.PrototypeInsight
+import com.android.personalcontext.ace.client.prototype.PrototypeContextInsight
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightId.RenderTokenInsightId
 
 /**
- * A [PrototypeInsight] that wraps a [RenderToken].
+ * An insight that wraps a [RenderToken].
  *
  * @param renderToken the render token to wrap.
  */
-data class RenderTokenInsight(val renderToken: RenderToken) :
-    PrototypeInsight(RenderTokenInsightId, this) {
+data class RenderTokenInsight(
+  val renderToken: RenderToken,
+  override val originHints: Collection<PublishedContextHint> = emptySet(),
+) : PrototypeContextInsight(RenderTokenInsightId, this) {
 
-    override fun exportDataToBundle(bundle: Bundle) {
-        bundle.putParcelable(KEY_RENDER_TOKEN, renderToken)
-    }
+  override fun exportDataToBundle(bundle: Bundle) {
+    bundle.putParcelable(KEY_RENDER_TOKEN, renderToken)
+  }
 
-    companion object : Creator {
-        private const val KEY_RENDER_TOKEN = "render_token"
+  companion object : PrototypeContextInsightCreator() {
+    private const val KEY_RENDER_TOKEN = "render_token"
 
-        override fun create(
-            bundle: Bundle,
-            insights: List<ContextInsight?>,
-            originHints: Set<PublishedContextHint>,
-        ): PrototypeInsight =
-            RenderTokenInsight(
-                BundleCompat.getParcelable(bundle, KEY_RENDER_TOKEN, RenderToken::class.java)
-                    ?: throw IllegalArgumentException("RenderToken is null")
-            )
-    }
+    override fun create(bundle: Bundle, originHints: Set<PublishedContextHint>) =
+      RenderTokenInsight(
+        BundleCompat.getParcelable(bundle, KEY_RENDER_TOKEN, RenderToken::class.java)
+          ?: error("RenderToken is null"),
+        originHints = originHints,
+      )
+  }
 }

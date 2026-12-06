@@ -87,36 +87,31 @@ private fun NestedScrollDispatcher.handleScrollStart(event: EmbeddedScrollInsigh
 private fun NestedScrollDispatcher.handleScrollDelta(event: EmbeddedScrollInsight) {
     Log.v(TAG, "AceEmbeddedScrollDispatchEffect EmbeddedScrollDelta: $event")
 
-    // Ask parents first if they want to pre consume.
     val dx = event.x
     val dy = event.y
 
-    if (dx != 0f || dy != 0f) {
-        val parentsConsumed =
-            dispatchPreScroll(
-                available = Offset(x = dx, y = dy),
-                source = NestedScrollSource.UserInput,
-            )
+    if (dx == 0f && dy == 0f) return
 
-        // Dispatch as a post scroll what's left after pre-scroll.
-        dispatchPostScroll(
-            consumed = Offset.Zero,
-            available = Offset(x = dx - parentsConsumed.x, y = dy - parentsConsumed.y),
-            source = NestedScrollSource.UserInput,
-        )
-    }
+    // Ask parents first if they want to pre consume.
+    val parentsConsumed =
+        dispatchPreScroll(available = Offset(x = dx, y = dy), source = NestedScrollSource.UserInput)
+
+    // Dispatch as a post scroll what's left after pre-scroll.
+    dispatchPostScroll(
+        consumed = Offset.Zero,
+        available = Offset(x = dx - parentsConsumed.x, y = dy - parentsConsumed.y),
+        source = NestedScrollSource.UserInput,
+    )
 }
 
 private fun NestedScrollDispatcher.handleScrollStop(event: EmbeddedScrollInsight): Job? {
     Log.v(TAG, "AceEmbeddedScrollDispatchEffect EmbeddedScrollStop: $event")
 
-    // Ask parents first if they want to pre consume.
     val velocityX = event.x
     val velocityY = event.y
 
-    if (velocityX == 0f && velocityY == 0f) return null
-
     return coroutineScope.launch {
+        // Ask parents first if they want to pre consume.
         val parentsConsumed = dispatchPreFling(available = Velocity(x = velocityX, y = velocityY))
 
         // Dispatch as a post fling what's left after pre-fling.

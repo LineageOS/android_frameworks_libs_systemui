@@ -18,10 +18,11 @@
 
 package com.android.test.tracing.coroutines
 
-import com.android.app.tracing.coroutines.createCoroutineTracingContext
+import com.android.app.tracing.coroutines.TraceContextElement
 import com.android.app.tracing.coroutines.launchTraced
 import com.android.app.tracing.coroutines.traceCoroutine
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -32,7 +33,7 @@ import org.junit.Test
 class NestedCoroutineTracingTest : TestBase() {
 
     override val extraContext: CoroutineContext by lazy {
-        createCoroutineTracingContext("main", usePerfettoSdk = false)
+        TraceContextElement.createTestContext("main", concatParentNames = false)
     }
 
     @Test
@@ -50,7 +51,7 @@ class NestedCoroutineTracingTest : TestBase() {
                         expect(*expectedBeforeDelay.toTypedArray())
                     }
                     recursivelyLaunch(n + 1)
-                    delay(1)
+                    delay(1.milliseconds)
                     expect("launch#$n", "a")
                 }
             }

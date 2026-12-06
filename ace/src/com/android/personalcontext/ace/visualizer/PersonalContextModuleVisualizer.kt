@@ -21,51 +21,32 @@ import com.android.personalcontext.ace.visualizer.connector.VisualizerServiceCon
 import com.android.personalcontext.ace.visualizer.connector.VisualizerServiceConnectorImpl
 import com.android.personalcontext.ace.visualizer.session.VisualizerSessionFactory
 import com.android.personalcontext.ace.visualizer.session.VisualizerSessionFactoryImpl
-import com.android.personalcontext.ace.visualizer.templates.VisualizerTemplate
-import com.android.personalcontext.ace.visualizer.templates.call.CallVisualizerTemplate
-import com.android.personalcontext.ace.visualizer.templates.message.MessageVisualizerTemplate
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
-import dagger.multibindings.IntoSet
 
 /** Dagger module for platform dependencies. */
 @Module
 interface PersonalContextModuleVisualizer {
+  companion object {
 
-    companion object {
-
-        @Provides
-        fun provideVisualizerServiceConnector(
-            impl: Lazy<VisualizerServiceConnectorImpl>
-        ): VisualizerServiceConnector {
-            return impl.get()
-        }
-
-        @Provides
-        fun provideVisualizerSessionFactory(
-            impl: Lazy<VisualizerSessionFactoryImpl>
-        ): VisualizerSessionFactory {
-            return impl.get()
-        }
-
-        @Provides
-        fun provideComposeViewFactory(impl: Lazy<ComposeViewFactoryImpl>): ComposeViewFactory {
-            return impl.get()
-        }
-
-        @Provides
-        @IntoSet
-        fun provideCallVisualizerTemplate(impl: Lazy<CallVisualizerTemplate>): VisualizerTemplate {
-            return impl.get()
-        }
-
-        @Provides
-        @IntoSet
-        fun provideMessageVisualizerTemplate(
-            impl: Lazy<MessageVisualizerTemplate>
-        ): VisualizerTemplate {
-            return impl.get()
-        }
+    @Provides
+    fun provideVisualizerServiceConnector(
+      impl: Lazy<VisualizerServiceConnectorImpl>
+    ): VisualizerServiceConnector {
+      return impl.get()
     }
+
+    @Provides
+    fun provideVisualizerSessionFactory(
+      impl: Lazy<VisualizerSessionFactoryImpl>
+    ): VisualizerSessionFactory {
+      return impl.get()
+    }
+
+    @Provides
+    fun provideComposeViewFactory(impl: Lazy<ComposeViewFactoryImpl>): ComposeViewFactory {
+      return impl.get()
+    }
+  }
 }

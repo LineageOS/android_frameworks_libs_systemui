@@ -17,26 +17,29 @@
 
 package com.android.personalcontext.ace.visualizer.compat
 
-import android.service.personalcontext.insight.BundleInsight
 import android.service.personalcontext.insight.ContextInsight
-import android.service.personalcontext.insight.InsightCollection
 import com.android.personalcontext.ace.common.InsightGridItem
 
-/** Note: Before accessing any of the vals, first check [isInsightGrid]. */
 interface InsightGridCompat {
 
-    /** Whether the [ContextInsight] is an insight grid. */
-    fun ContextInsight.isInsightGrid(): Boolean =
-        ((this as? InsightCollection)?.insights?.firstOrNull() as? BundleInsight)
-            ?.insightTypeName == "InsightGrid" && runCatching { items }.isSuccess
+  /** The total span capacity for phone devices. */
+  val totalSpanCapacityPhone: Int
+    get() = 1
+
+  /** The total span capacity for watch devices. */
+  val totalSpanCapacityWatch: Int
+    get() = 1
+
+  /**
+   * Runs the [block] if [insight] is an insight grid, providing the safely validated insight as a
+   * parameter to the lambda. Returns null if it is not an insight grid.
+   */
+  fun <T> ifInsightGrid(insight: ContextInsight, block: (SafeInsightGrid) -> T): T? = null
+
+  /** A safe wrapper that exposes properties for the insight grid. */
+  interface SafeInsightGrid {
 
     /** Returns the items of this insight grid. */
-    val ContextInsight.items: List<InsightGridItem>
-        get() {
-            val insights = (this as InsightCollection).insights.drop(1)
-            val spans =
-                (insights.first() as BundleInsight).dataBundle.getIntArray("spans")!!.toList()
-
-            return insights.zip(spans).map { (insight, span) -> InsightGridItem(insight, span) }
-        }
+    val items: List<InsightGridItem>
+  }
 }

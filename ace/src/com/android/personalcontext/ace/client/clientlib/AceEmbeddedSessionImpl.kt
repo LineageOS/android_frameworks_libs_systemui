@@ -25,12 +25,18 @@ import android.service.personalcontext.embedded.InsightSurfaceClient
 import android.service.personalcontext.embedded.InsightSurfaceClientUpdate
 import android.service.personalcontext.embedded.InsightSurfaceSession
 import android.service.personalcontext.embedded.InsightSurfaceSessionException
-import android.service.personalcontext.hint.HintInvalidationHint
+import android.service.personalcontext.hint.ContextHint
 import android.service.personalcontext.insight.ContextInsight
 import android.util.Log
 import android.view.SurfaceControlViewHost.SurfacePackage
-import com.android.personalcontext.ace.client.prototype.PrototypeInsightUtils.isPrototypeInsight
-import com.android.personalcontext.ace.client.prototype.serversideclose.ServerSideCloseInsight
+import com.android.personalcontext.ace.client.prototype.PrototypeHintUtils.isPrototypeHint
+import com.android.personalcontext.ace.client.prototype.PrototypeHintUtils.toContextHint
+import com.android.personalcontext.ace.client.prototype.PrototypeHintUtils.toPrototypeHint
+import com.android.personalcontext.ace.client.prototype.session.EmbeddedSessionHint
+import com.android.personalcontext.ace.common.MetaTags.ACE_EMBEDDED_TAG
+import com.android.personalcontext.ace.common.PrettyPrintUtils.toPrettyPrint
+import com.android.personalcontext.ace.common.builders.hintInvalidationHint
+import java.util.UUID
 import java.util.concurrent.TimeoutException
 import kotlin.coroutines.resume
 import kotlin.time.Duration
@@ -50,6 +56,7 @@ internal class AceEmbeddedSessionImpl(
     val backgroundScope: CoroutineScope?,
     val timeout: Duration,
     val invalidatePreviousHintOnUpdate: Boolean,
+    val embeddedSessionUuid: UUID,
 ) : AceEmbeddedSession {
 
     private lateinit var _context: Context
@@ -66,7 +73,7 @@ internal class AceEmbeddedSessionImpl(
         onInsight: (ContextInsight) -> Unit,
         block: suspend AceEmbeddedSessionScope.(SurfacePackage) -> Nothing,
     ): Nothing = coroutineScope {
-        Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib connect($inputs)")
+        Log.i(TAG, "Client-lib connect($inputs) [$ACE_EMBEDDED_TAG]")
 
         _context = context
         checkIsPersonalContextEnabled()
@@ -84,23 +91,19 @@ internal class AceEmbeddedSessionImpl(
                 .setShouldBlur(inputs.shouldBlur)
                 .setThemeResourceId(inputs.themeResourceId)
                 .addReceiver { insight ->
-                    if (insight.isPrototypeInsight<ServerSideCloseInsight>()) {
-                        cancel("ServerSideCloseInsight", ServerSideCloseException(_session))
-                        return@addReceiver true
-                    }
                     onInsight(insight)
                     true
                 }
                 .build()
 
         try {
-            Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib client.register()")
+            Log.i(TAG, "Client-lib client.register() [$ACE_EMBEDDED_TAG]")
             _client.register(
                 null,
                 object : InsightSurfaceClient.ClientCallback {
 
                     override fun onSessionCreated(session: InsightSurfaceSession) {
-                        Log.d(TAG, "[AceEmbeddedLifecycle] Client-lib register → onSessionCreated.")
+                        Log.d(TAG, "Client-lib register → onSessionCreated [$ACE_EMBEDDED_TAG]")
 
                         this@AceEmbeddedSessionImpl._session = session
 
@@ -115,30 +118,31 @@ internal class AceEmbeddedSessionImpl(
                     }
 
                     override fun onSessionUpdated(session: InsightSurfaceSession) {
-                        Log.d(TAG, "[AceEmbeddedLifecycle] Client-lib register → onSessionUpdated.")
+                        Log.d(TAG, "Client-lib register → onSessionUpdated [$ACE_EMBEDDED_TAG]")
                         updateComplete?.complete(Unit)
                     }
 
                     override fun onSessionDestroyed(session: InsightSurfaceSession) {
                         Log.d(
                             TAG,
-                            "[AceEmbeddedLifecycle] Client-lib register → onSessionDestroyed: $session.",
+                            "Client-lib register → onSessionDestroyed: $session [$ACE_EMBEDDED_TAG]",
                         )
                     }
 
                     override fun onError(exception: InsightSurfaceSessionException) {
-                        Log.d(
-                            TAG,
-                            "[AceEmbeddedLifecycle] Client-lib register → onError: $exception.",
-                        )
+                        Log.d(TAG, "Client-lib register → onError: $exception [$ACE_EMBEDDED_TAG]")
 
-                        cancel("onError", SessionErrorException(exception))
+                        if (!surfacePackageReady.isCompleted) {
+                            cancel("onError", SessionNotAvailableException(exception))
+                        } else {
+                            cancel("onError", SessionErrorException(exception))
+                        }
                     }
 
                     override fun onSizeChanged(width: Int, height: Int) {
                         Log.d(
                             TAG,
-                            "[AceEmbeddedLifecycle] Client-lib register → onSizeChanged(width: $width, height: $height).",
+                            "Client-lib register → onSizeChanged(width: $width, height: $height) [$ACE_EMBEDDED_TAG]",
                         )
 
                         onSizeChange(AceEmbeddedUiSize(width, height))
@@ -150,15 +154,17 @@ internal class AceEmbeddedSessionImpl(
             // too
             //   quickly after client.register().
             delay(20.milliseconds)
-            Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib client.publishHints()")
-            _client.publishHints(inputs.hints)
+            val hints = inputs.decoratedHints
+            val hintTypes = hints.toPrettyPrint { it.toPrototypeHint()?.id?.typeName }
+            Log.i(TAG, "Client-lib client.publishHints($hintTypes) [$ACE_EMBEDDED_TAG]")
+            _client.publishHints(hints)
 
-            Log.d(TAG, "[AceEmbeddedLifecycle] Client-lib surfacePackageReady.await()")
+            Log.d(TAG, "Client-lib surfacePackageReady.await() [$ACE_EMBEDDED_TAG]")
             val surfacePackage =
                 withTimeoutOrNull(timeout) { surfacePackageReady.await() }
                     ?: throw TimeoutException("Timed out waiting for SurfacePackage.")
 
-            Log.d(TAG, "[AceEmbeddedLifecycle] Client-lib received surfacePackage: $surfacePackage")
+            Log.d(TAG, "Client-lib received surfacePackage: $surfacePackage [$ACE_EMBEDDED_TAG]")
             AceEmbeddedSessionScopeImpl(scope = this).block(surfacePackage)
         } finally {
             _client.unregisterGracefully(delay = 100.milliseconds)
@@ -166,14 +172,14 @@ internal class AceEmbeddedSessionImpl(
     }
 
     override suspend fun update(inputs: AceEmbeddedInputs) {
-        Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib update($inputs)")
+        Log.i(TAG, "Client-lib update($inputs) [$ACE_EMBEDDED_TAG]")
 
         checkIsPersonalContextEnabled()
 
         val previousInputs = cachedInputs
 
         if (inputs == previousInputs) {
-            Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib update skipped (no changes).")
+            Log.i(TAG, "Client-lib update skipped (no changes) [$ACE_EMBEDDED_TAG]")
             return
         }
 
@@ -198,20 +204,20 @@ internal class AceEmbeddedSessionImpl(
             }
 
         if (result != null) {
-            Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib update() completed successfully.")
+            Log.i(TAG, "Client-lib update() completed successfully [$ACE_EMBEDDED_TAG]")
         } else {
-            Log.w(TAG, "[AceEmbeddedLifecycle] Client-lib update() timed out.")
+            Log.w(TAG, "Client-lib update() timed out [$ACE_EMBEDDED_TAG]")
         }
 
         updateComplete = null
     }
 
     private suspend fun updateHints(inputs: AceEmbeddedInputs, previousInputs: AceEmbeddedInputs?) {
-        Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib updateHints()")
+        Log.i(TAG, "Client-lib updateHints() [$ACE_EMBEDDED_TAG]")
 
         val invalidationHints =
             if (invalidatePreviousHintOnUpdate && previousInputs != null) {
-                previousInputs.hints.map { HintInvalidationHint.Builder(it).build() }
+                previousInputs.hints.map { hintInvalidationHint(invalidatedHint = it) }
             } else {
                 emptyList()
             }
@@ -223,13 +229,12 @@ internal class AceEmbeddedSessionImpl(
                 ""
             }
 
-        Log.i(
-            TAG,
-            "[AceEmbeddedLifecycle] Client-lib client.publishHints([${inputs.hints.size} items redacted$invalidationLogSuffix])",
-        )
-        _client.publishHints((inputs.hints + invalidationHints).toSet())
+        val hints = inputs.decoratedHints + invalidationHints
+        val hintTypes = hints.toPrettyPrint { it.toPrototypeHint()?.id?.typeName }
+        Log.i(TAG, "Client-lib client.publishHints($hintTypes) [$ACE_EMBEDDED_TAG]")
+        _client.publishHints(hints)
 
-        Log.d(TAG, "[AceEmbeddedLifecycle] Client-lib updateComplete.await()")
+        Log.d(TAG, "Client-lib updateComplete.await() [$ACE_EMBEDDED_TAG]")
         updateComplete?.await()
     }
 
@@ -237,7 +242,7 @@ internal class AceEmbeddedSessionImpl(
         inputs: AceEmbeddedInputs,
         previousInputs: AceEmbeddedInputs?,
     ) {
-        Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib updateParams()")
+        Log.i(TAG, "Client-lib updateParams() [$ACE_EMBEDDED_TAG]")
 
         @Suppress("CheckReturnValue")
         val update =
@@ -264,27 +269,27 @@ internal class AceEmbeddedSessionImpl(
                     if (inputs.themeResourceId != previousInputs?.themeResourceId) {
                         setThemeResourceId(inputs.themeResourceId)
                     }
+                    if (
+                        inputs.configuration != previousInputs?.configuration &&
+                            inputs.configuration != null
+                    ) {
+                        setConfiguration(inputs.configuration)
+                    }
                 }
                 .build()
 
         suspendCancellableCoroutine { cont ->
-            Log.i(
-                TAG,
-                "[AceEmbeddedLifecycle] Client-lib session.update(): ${update.toLogString()}",
-            )
+            Log.i(TAG, "Client-lib session.update(): ${update.toLogString()} [$ACE_EMBEDDED_TAG]")
             _session.update(
                 update,
                 object : OutcomeReceiver<InsightSurfaceClientUpdate, ClientUpdateException> {
                     override fun onResult(update: InsightSurfaceClientUpdate?) {
-                        Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib updateParams → onResult.")
+                        Log.i(TAG, "Client-lib updateParams → onResult [$ACE_EMBEDDED_TAG]")
                         cont.resume(Unit)
                     }
 
                     override fun onError(error: ClientUpdateException) {
-                        Log.w(
-                            TAG,
-                            "[AceEmbeddedLifecycle] Client-lib updateParams → onError: $error",
-                        )
+                        Log.w(TAG, "Client-lib updateParams → onError: $error [$ACE_EMBEDDED_TAG]")
                         cont.resume(Unit)
                     }
                 },
@@ -315,7 +320,7 @@ internal class AceEmbeddedSessionImpl(
             backgroundScope.launch(NonCancellable) {
                 delay(delay)
 
-                Log.i(TAG, "[AceEmbeddedLifecycle] Client-lib client.unregister()")
+                Log.i(TAG, "Client-lib client.unregister() [$ACE_EMBEDDED_TAG]")
                 unregister()
             }
         } else {
@@ -364,6 +369,11 @@ internal class AceEmbeddedSessionImpl(
             "no changes"
         }
     }
+
+    private val AceEmbeddedInputs.decoratedHints: Set<ContextHint>
+        get() =
+            hints.filterNot { it.isPrototypeHint<EmbeddedSessionHint>() }.toSet() +
+                EmbeddedSessionHint(embeddedSessionUuid).toContextHint()
 
     companion object {
         private const val TAG = "AceEmbeddedSessionImpl"

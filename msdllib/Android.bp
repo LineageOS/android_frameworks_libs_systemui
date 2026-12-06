@@ -19,39 +19,69 @@ package {
 
 android_library {
     name: "msdl",
+    strict_deps: "error",
     manifest: "AndroidManifest.xml",
     sdk_version: "system_current",
     min_sdk_version: "31",
     static_libs: [
         "kotlinx_coroutines_android",
         "androidx.annotation_annotation",
+        "framework-annotations-lib",
     ],
     srcs: [
         "src/**/*.java",
         "src/**/*.kt",
     ],
     kotlincflags: ["-Xjvm-default=all"],
+    lint: {
+        baseline_filename: "lint-baseline.xml",
+    },
+}
+
+android_library {
+    name: "msdl-platform",
+    strict_deps: "error",
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    exported_static_libs: [
+        "msdl",
+    ],
+    static_libs: [
+        "androidx.annotation_annotation",
+        "msdl",
+    ],
+    srcs: [
+        "src-platform/**/*.java",
+        "src-platform/**/*.kt",
+    ],
+    kotlincflags: ["-Xjvm-default=all"],
 }
 
 android_library {
     name: "msdl-tests-base",
+    strict_deps: "error",
     libs: [
         "android.test.base.stubs.system",
         "androidx.test.core",
     ],
     static_libs: [
-        "msdl",
+        "androidx.test.core-nodeps",
         "androidx.test.ext.junit",
+        "androidx.test.ext.junit-nodeps",
+        "androidx.test.monitor-nodeps",
         "androidx.test.rules",
+        "androidx.test.runner-nodeps",
+        "kotlin-test",
+        "kotlinx_coroutines_test",
+        "msdl-platform",
         "testables",
         "truth",
-        "kotlinx_coroutines_test",
-        "kotlin-test",
     ],
 }
 
 android_app {
     name: "TestMSDLApp",
+    strict_deps: "error",
     platform_apis: true,
     static_libs: [
         "msdl-tests-base",
@@ -60,10 +90,16 @@ android_app {
 
 android_test {
     name: "msdl_tests",
+    strict_deps: "error",
     manifest: "tests/AndroidManifest.xml",
+    platform_apis: true,
+    associates: ["msdl-platform"],
 
     static_libs: [
+        "junit",
+        "msdl-platform",
         "msdl-tests-base",
+        "truth",
     ],
     srcs: [
         "tests/src/**/*.kt",

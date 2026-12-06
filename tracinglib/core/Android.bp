@@ -16,16 +16,48 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
+filegroup {
+    name: "src-release",
+    srcs: [
+        "src-release/**/*.kt",
+    ],
+    path: "src-release",
+    visibility: ["//visibility:private"],
+}
+
+filegroup {
+    name: "src-debug",
+    srcs: [
+        "src-debug/**/*.kt",
+    ],
+    path: "src-debug",
+    visibility: ["//visibility:private"],
+}
+
 java_library {
     name: "tracinglib-platform",
+    strict_deps: "error",
     static_libs: [
+        "kotlinx_coroutines",
         "kotlinx_coroutines_android",
         "com_android_systemui_flags_lib",
-        "compilelib",
+        "perfetto_trace_lib",
+    ],
+    libs: [
+        "error_prone_annotations",
     ],
     kotlincflags: [
         "-jvm-default=no-compatibility",
         "-Xexplicit-api=strict",
     ],
-    srcs: ["src/**/*.kt"],
+    srcs: [
+        ":src-release",
+        "src/**/*.kt",
+    ],
+    product_variables: {
+        debuggable: {
+            srcs: [":src-debug"],
+            exclude_srcs: [":src-release"],
+        },
+    },
 }

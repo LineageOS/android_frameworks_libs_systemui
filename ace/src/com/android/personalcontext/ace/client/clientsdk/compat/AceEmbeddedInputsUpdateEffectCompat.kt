@@ -19,7 +19,7 @@ import android.util.Log
 import android.view.View
 import android.view.View.MeasureSpec
 import androidx.core.graphics.toColor
-import androidx.core.view.doOnAttach
+import com.android.personalcontext.ace.client.clientlib.AceEmbeddedInputs
 import com.android.personalcontext.ace.client.clientlib.wrapMeasureSpec
 import com.android.personalcontext.ace.client.clientsdk.compat.AceEmbeddedSurfaceViewCompat.Companion.TAG
 import com.android.personalcontext.ace.client.clientsdk.compat.launchedeffect.LaunchedEffectCompat
@@ -53,16 +53,24 @@ internal class AceEmbeddedInputsUpdateEffectCompat(
      * [com.android.personalcontext.ace.client.clientsdk.compat.launchedeffect.LaunchedEffectCompat]
      * to avoid calling update() unnecessarily when inputs haven't changed.
      */
-    private val launchedEffect by lazy { LaunchedEffectCompat(view.coroutineScope) }
+    private var launchedEffect: LaunchedEffectCompat? = null
 
     /**
      * Invoke [AceEmbeddedInputsUpdateEffectCompat] when external input properties change, which
      * will cause it to trigger prepare(), update(), and reset() as needed.
      */
     operator fun invoke() {
-        view.doOnAttach {
-            launchedEffect(
-                isVisibleAndAttached,
+        if (!isVisibleAndAttached) {
+            launchedEffect?.cancel()
+            view.cancelSessionIfInitialized()
+        } else {
+            // If the view is visible and attached, `view.onAttachedToWindow()` should have been
+            // called
+            // already so `view.coroutineScope` should have been initialized already.
+            if (launchedEffect == null) {
+                launchedEffect = LaunchedEffectCompat(view.coroutineScope)
+            }
+            launchedEffect?.invoke(
                 view.hints,
                 widthMeasureSpec.wrapMeasureSpec(),
                 heightMeasureSpec.wrapMeasureSpec(),
@@ -71,18 +79,18 @@ internal class AceEmbeddedInputsUpdateEffectCompat(
                 view.clientNestedScrollAxisLocked,
                 view.shouldBlur,
                 view.themeResourceId,
+                view.resources.configuration,
             ) {
                 // Multiple invocations on the same event loop, even with different keys, should
                 // debounce.
                 // Since [view.coroutineScope] dispatches on [Dispatchers.Main.immediate], create a
-                // suspension
-                // point with yield() to allow for such cancellation.
+                // suspension point with yield() to allow for such cancellation.
                 yield() // TODO: Double check this before sending out for review.
 
                 Log.d(
                     TAG,
                     String.format(
-                        "InputsUpdateEffect isVisibleAndAttached: %s, hints: %s, widthMeasureSpec: %s, heightMeasureSpec: %s, backgroundSurfaceColor: %s, clientNestedScrollAxes: %s, clientNestedScrollAxisLocked: %s, shouldBlur: %s, themeResourceId: %s",
+                        "InputsUpdateEffect isVisibleAndAttached: %s, hints: %s, widthMeasureSpec: %s, heightMeasureSpec: %s, backgroundSurfaceColor: %s, clientNestedScrollAxes: %s, clientNestedScrollAxisLocked: %s, shouldBlur: %s, themeResourceId: %s, configuration: %s",
                         isVisibleAndAttached,
                         view.hints,
                         widthMeasureSpec.wrapMeasureSpec(),
@@ -92,19 +100,30 @@ internal class AceEmbeddedInputsUpdateEffectCompat(
                         view.clientNestedScrollAxisLocked,
                         view.shouldBlur,
                         view.themeResourceId,
+                        view.resources.configuration?.let(System::identityHashCode),
                     ),
                 )
 
                 view.sessionState.update(
-                    hints = view.hints,
-                    width = widthMeasureSpec.wrapMeasureSpec(),
-                    height = heightMeasureSpec.wrapMeasureSpec(),
-                    backgroundColor = view.backgroundSurfaceColor.toColor(),
-                    nestedScrollAxes = view.clientNestedScrollAxes,
-                    nestedScrollAxisLocked = view.clientNestedScrollAxisLocked,
-                    shouldBlur = view.shouldBlur,
-                    themeResourceId = view.themeResourceId,
+                    AceEmbeddedInputs(
+                        hints = view.hints,
+                        width = widthMeasureSpec.wrapMeasureSpec(),
+                        height = heightMeasureSpec.wrapMeasureSpec(),
+                        backgroundColor = view.backgroundSurfaceColor.toColor(),
+                        nestedScrollAxes = view.clientNestedScrollAxes,
+                        nestedScrollAxisLocked = view.clientNestedScrollAxisLocked,
+                        shouldBlur = view.shouldBlur,
+                        themeResourceId = view.themeResourceId,
+                        configuration = view.resources.configuration,
+                    )
                 )
+
+                // If we're here, `isVisibleAndAttached` *was* true when the effect was launched.
+                // If `isVisibleAndAttached` changed to false in-between when the effect was
+                // launched and
+                // now, this `launchedEffect` should have been cancelled in the
+                // `!isVisibleAndAttached`
+                // branch above, so `isVisibleAndAttached` should still be true now.
 
                 // Trigger the SurfaceView's updateSurface(), which eventually triggers
                 // SurfaceHolder.Callback's surfaceCreated(). But since that is a private API, we
@@ -113,15 +132,9 @@ internal class AceEmbeddedInputsUpdateEffectCompat(
                 // windowVisibility
                 // is largely unused by SurfaceView or any of its superclasses except to draw
                 // scrollbars.
-                view.surfaceView.dispatchWindowVisibilityChanged(
-                    if (isVisibleAndAttached) View.VISIBLE else View.GONE
-                )
+                view.surfaceView.dispatchWindowVisibilityChanged(View.VISIBLE)
 
-                if (isVisibleAndAttached) {
-                    view.sessionState.connect(view.context)
-                } else {
-                    view.sessionState.cancel()
-                }
+                view.sessionState.connect(view.context)
             }
         }
     }

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
@@ -43,13 +44,17 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.ViewCompat.SCROLL_AXIS_HORIZONTAL
 import androidx.core.view.ViewCompat.SCROLL_AXIS_VERTICAL
 import androidx.core.view.ViewCompat.ScrollAxis
+import com.android.personalcontext.ace.client.clientlib.ClientSideCancelException
+import com.android.personalcontext.ace.client.clientlib.ServerSideCloseException
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedSessionState
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Error
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Hidden
+import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Pending
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Retryable
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Shown
-import com.android.personalcontext.ace.client.clientsdk.state.isTransient
+import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Suspended
 import com.android.personalcontext.ace.client.clientsdk.ui.androidexternalsurface.AndroidExternalSurface
+import com.android.personalcontext.ace.common.MetaTags.ACE_EMBEDDED_TAG
 
 /**
  * [AceEmbeddedSurfaceView] is the main interface for using embedded ACE to securely render remote
@@ -107,8 +112,8 @@ import com.android.personalcontext.ace.client.clientsdk.ui.androidexternalsurfac
  *   gesture or drawing modifiers may not work as expected.
  * @param hiddenContent The placeholder content to show when the embedded ACE session state is
  *   [Hidden].
- * @param pendingContent The loading content to show when the embedded ACE session state
- *   [isTransient], which includes [Pending], and some [Shown] states.
+ * @param pendingContent The loading content to show when the embedded ACE session state is
+ *   [Pending] or [Retryable].
  * @param errorContent The error content to show when the embedded ACE session state is [Error].
  * @param shouldHideOnUpdating Whether [AceEmbeddedSurfaceView] should hide on the [Shown.Updating]
  *   state.
@@ -116,6 +121,9 @@ import com.android.personalcontext.ace.client.clientsdk.ui.androidexternalsurfac
  *   ACE session state changes.
  * @param stateTransitionOut The [ExitTransition] to apply to the optional content when the embedded
  *   ACE session state changes.
+ * @param onServerSideClose A suspending callback invoked when the remote service initiates a
+ *   server-side close of the session. This callback allows the client app to run an exit animation
+ *   or clean-up before the session is closed.
  * @param onCompositionLifecycle Low-level composition lifecycle events, mostly observed for
  *   debugging. The high-level state of this composable can be accessed via
  *   [AceEmbeddedSessionState.uiStateFlow].
@@ -139,12 +147,24 @@ fun AceEmbeddedSurfaceView(
     shouldHideOnUpdating: Boolean = false,
     stateTransitionIn: EnterTransition = EnterTransition.None,
     stateTransitionOut: ExitTransition = ExitTransition.None,
+    onServerSideClose: suspend () -> Unit = {},
     onCompositionLifecycle: (AceEmbeddedCompositionLifecycle) -> Unit = {},
 ) {
     val overlapState = overlapState as AceEmbeddedOverlapStateImpl
 
     var lastSizePx by remember { mutableStateOf(IntSize.Zero) }
-    Box(modifier = modifier.onGloballyPositioned { if (it.size.hasArea()) lastSizePx = it.size }) {
+    Box(
+        modifier =
+            modifier.onGloballyPositioned {
+                if (it.size.hasArea() && lastSizePx != it.size) {
+                    Log.v(
+                        TAG,
+                        "Client-sdk onGloballyPositioned: size = ${it.size} [$ACE_EMBEDDED_TAG]",
+                    )
+                    lastSizePx = it.size
+                }
+            }
+    ) {
         val context = LocalContext.current
         val density = LocalDensity.current
 
@@ -157,19 +177,20 @@ fun AceEmbeddedSurfaceView(
             nestedScrollAxisLocked,
             shouldBlur,
             themeResourceId,
+            LocalConfiguration.current,
         ) {
-            Log.i(TAG, "[AceEmbeddedLifecycle] Client-sdk inputs updated.")
+            Log.i(TAG, "Client-sdk inputs updated [$ACE_EMBEDDED_TAG]")
             sessionState.connect(context)
         }
 
         DisposableEffect(Unit) {
-            Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk entered composition.")
+            Log.d(TAG, "Client-sdk entered composition [$ACE_EMBEDDED_TAG]")
             onCompositionLifecycle(AceEmbeddedCompositionLifecycle.Enter)
 
             onDispose {
-                Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk exited composition.")
+                Log.d(TAG, "Client-sdk exited composition [$ACE_EMBEDDED_TAG]")
                 onCompositionLifecycle(AceEmbeddedCompositionLifecycle.Exit)
-                sessionState.cancel()
+                sessionState.close(ClientSideCancelException())
             }
         }
 
@@ -201,24 +222,15 @@ fun AceEmbeddedSurfaceView(
             enter = stateTransitionIn,
             exit = stateTransitionOut,
         ) {
-            LaunchedEffect(visibility) {
-                Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk → visibility Hidden: $visibility")
-            }
             hiddenContent?.invoke()
         }
 
         AnimatedVisibility(
-            visible = visibility.isTransient, // Includes Pending, Retryable, and some Shown states.
+            visible = visibility is Pending || visibility is Retryable || visibility is Suspended,
             modifier = transientSizeModifier,
             enter = stateTransitionIn,
             exit = stateTransitionOut,
         ) {
-            LaunchedEffect(visibility) {
-                Log.d(
-                    TAG,
-                    "[AceEmbeddedLifecycle] Client-sdk → visibility isTransient(): $visibility",
-                )
-            }
             pendingContent?.invoke()
         }
 
@@ -228,9 +240,6 @@ fun AceEmbeddedSurfaceView(
             enter = stateTransitionIn,
             exit = stateTransitionOut,
         ) {
-            LaunchedEffect(visibility) {
-                Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk → visibility Error: $visibility")
-            }
             errorContent?.invoke()
         }
 
@@ -239,10 +248,6 @@ fun AceEmbeddedSurfaceView(
             // AndroidExternalSurface and OverlapZOrderEffect must be drawn first for transitions to
             // work.
             Box(modifier = Modifier.zIndex(-1f)) {
-                LaunchedEffect(visibility) {
-                    Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk → visibility Shown: $visibility")
-                }
-
                 AceEmbeddedScrollDispatchEffect(sessionState)
                 AceEmbeddedOverlapDetectionEffect(remoteSizeModifier, overlapState)
 
@@ -252,7 +257,7 @@ fun AceEmbeddedSurfaceView(
                     zOrder = overlapState.zOrder,
                     onReset = {
                         onCompositionLifecycle(AceEmbeddedCompositionLifecycle.Reset)
-                        sessionState.cancel()
+                        sessionState.close(ClientSideCancelException())
                     },
                 ) { surfaceView ->
                     onCompositionLifecycle(AceEmbeddedCompositionLifecycle.Attach)
@@ -274,11 +279,19 @@ fun AceEmbeddedSurfaceView(
             }
         }
 
-        if (visibility is Retryable) {
-            LaunchedEffect(visibility) {
-                Log.d(TAG, "[AceEmbeddedLifecycle] Client-sdk → visibility Retryable: $visibility")
+        LaunchedEffect(visibility) {
+            Log.d(TAG, "Client-sdk → visibility: $visibility [$ACE_EMBEDDED_TAG]")
+
+            when (visibility) {
+                is Shown.ServerClosing -> {
+                    onServerSideClose()
+                    sessionState.close(ServerSideCloseException())
+                }
+                is Retryable -> {
+                    sessionState.connect(context)
+                }
+                else -> {}
             }
-            LaunchedEffect(Unit) { sessionState.connect(context) }
         }
     }
 }

@@ -22,6 +22,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.os.Looper
 import android.service.personalcontext.hint.ContextHint
 import android.service.personalcontext.insight.ContextInsight
 import android.util.AttributeSet
@@ -35,6 +36,7 @@ import android.widget.FrameLayout
 import androidx.annotation.ColorInt
 import androidx.annotation.StyleRes
 import androidx.annotation.VisibleForTesting
+import androidx.core.os.HandlerCompat
 import androidx.core.view.NestedScrollingChild3
 import androidx.core.view.ViewCompat.NestedScrollType
 import androidx.core.view.ViewCompat.ScrollAxis
@@ -46,6 +48,7 @@ import com.android.personalcontext.ace.client.R
 import com.android.personalcontext.ace.client.clientlib.AceEmbeddedProvider
 import com.android.personalcontext.ace.client.clientlib.AceEmbeddedProviderImpl
 import com.android.personalcontext.ace.client.clientlib.AceEmbeddedUiSize
+import com.android.personalcontext.ace.client.clientlib.ClientSideCancelException
 import com.android.personalcontext.ace.client.clientsdk.compat.observable.DistinctObservableDelegates
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedOverlapBehavior
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedOverlapBehaviorEnum
@@ -59,14 +62,15 @@ import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisib
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Retryable
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedUiVisibility.Shown
 import com.android.personalcontext.ace.client.clientsdk.state.AceEmbeddedZOrderOverrideValue
-import com.android.personalcontext.ace.client.clientsdk.state.NullableRect
+import com.android.personalcontext.ace.client.clientsdk.utils.NullableRect
 import com.android.personalcontext.ace.client.prototype.PrototypeInsightUtils.toPrototypeInsight
 import com.android.personalcontext.ace.client.prototype.embeddedscroll.EmbeddedScrollInsight
-import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -169,6 +173,12 @@ class AceEmbeddedSurfaceViewCompat : FrameLayout, NestedScrollingChild3 {
     internal lateinit var coroutineScope: CoroutineScope
         @VisibleForTesting set
 
+    internal fun cancelSessionIfInitialized() {
+        if (::sessionState.isInitialized) {
+            sessionState.close(ClientSideCancelException())
+        }
+    }
+
     /**
      * A container for optional child content views that are displayed based on the ACE embedded
      * session state.
@@ -218,6 +228,19 @@ class AceEmbeddedSurfaceViewCompat : FrameLayout, NestedScrollingChild3 {
     var listener: AceEmbeddedSessionListener? = null
 
     /**
+     * Sets a suspending callback that is invoked when the ACE embedded session receives a
+     * server-side close.
+     *
+     * By default, the session immediately closes when the server signals a close. However, if this
+     * callback is provided, the session waits for `onReady` to be called from
+     * [OnServerSideCloseCallback.onServerSideClose] (or for the view to be detached from the
+     * window, cancelling the coroutine), and then closes the session via
+     * [AceEmbeddedSessionState.close].
+     */
+    var onServerSideCloseCallback: OnServerSideCloseCallback? by
+        DistinctObservableDelegates.observable(null) {}
+
+    /**
      * Sets a listener that will be invoked when the view is clicked, but only when not
      * [zOrderOnTop].
      *
@@ -237,8 +260,9 @@ class AceEmbeddedSurfaceViewCompat : FrameLayout, NestedScrollingChild3 {
      *
      * Must be set before [onAttachedToWindow].
      */
-    var hints: Set<ContextHint> by
-        DistinctObservableDelegates.observable { inputsUpdateEffectCompat() }
+    var hints: Set<ContextHint> by DistinctObservableDelegates.observable {
+        inputsUpdateEffectCompat()
+    }
 
     /**
      * The background color that matches the color of the surface under the
@@ -497,14 +521,13 @@ class AceEmbeddedSurfaceViewCompat : FrameLayout, NestedScrollingChild3 {
     private var attachedJob: Job? = null
 
     /* This view is only fully initialized once it is attached to the view hierarchy. */
-    @Suppress("GlobalCoroutineDispatchers")
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
 
         if (!::coroutineScope.isInitialized) {
             val parentContext =
                 findViewTreeLifecycleOwner()?.lifecycleScope?.coroutineContext
-                    ?: EmptyCoroutineContext
+                    ?: createMainDispatcher()
 
             this.coroutineScope = CoroutineScope(parentContext + SupervisorJob(parentContext[Job]))
         }
@@ -513,48 +536,53 @@ class AceEmbeddedSurfaceViewCompat : FrameLayout, NestedScrollingChild3 {
             this.sessionState = AceEmbeddedSessionStateImpl(coroutineScope, aceEmbeddedProvider)
         }
 
-        attachedJob =
-            coroutineScope.launch {
+        attachedJob = coroutineScope.launch {
 
-                // Handle ACE embedded session visibility changes.
-                launch {
-                    sessionState.uiStateFlow
-                        .map { it.visibility }
-                        .distinctUntilChanged()
-                        .collect { visibility ->
-                            Log.d(TAG, String.format("ACE embedded visibility: %s", visibility))
+            // Handle ACE embedded session visibility changes.
+            launch {
+                sessionState.uiStateFlow
+                    .map { it.visibility }
+                    .distinctUntilChanged()
+                    .collect { visibility ->
+                        Log.d(TAG, String.format("ACE embedded visibility: %s", visibility))
 
-                            sessionVisibility = visibility
+                        sessionVisibility = visibility
 
-                            hiddenContent?.isVisible = visibility is Hidden
-                            pendingContent?.isVisible = visibility is Pending
-                            pendingContentSpacer?.isVisible = visibility is Pending
-                            errorContent?.isVisible = visibility is Error
+                        hiddenContent?.isVisible = visibility is Hidden
+                        pendingContent?.isVisible = visibility is Pending
+                        pendingContentSpacer?.isVisible = visibility is Pending
+                        errorContent?.isVisible = visibility is Error
 
-                            surfaceView.isAttached = visibility is Shown
+                        surfaceView.isAttached = visibility is Shown
 
-                            if (visibility is Retryable) {
+                        when (visibility) {
+                            is Shown.ServerClosing -> {
+                                onServerSideCloseCallback?.onServerSideClose {
+                                    sessionState.close()
+                                } ?: sessionState.close()
+                            }
+                            is Retryable -> {
                                 sessionState.connect(context)
                             }
+                            else -> {}
                         }
-                }
-
-                // Handle ACE embedded session remote size updates.
-                launch {
-                    sessionState.uiStateFlow.map { it.size }.collect { onRemoteSizeChange(it) }
-                }
-
-                // Handle ACE embedded session nested scroll updates.
-                launch {
-                    sessionState.insightFlow
-                        .mapNotNull { it.toPrototypeInsight<EmbeddedScrollInsight>() }
-                        .collect { nestedScrollDispatchEffectCompat.onNestedScrollEvent(it) }
-                }
-
-                // Notify listeners.
-                launch { sessionState.uiStateFlow.collect { listener?.onAceEmbeddedUiState(it) } }
-                launch { sessionState.insightFlow.collect { listener?.onAceEmbeddedInsight(it) } }
+                    }
             }
+
+            // Handle ACE embedded session remote size updates.
+            launch { sessionState.uiStateFlow.map { it.size }.collect { onRemoteSizeChange(it) } }
+
+            // Handle ACE embedded session nested scroll updates.
+            launch {
+                sessionState.insightFlow
+                    .mapNotNull { it.toPrototypeInsight<EmbeddedScrollInsight>() }
+                    .collect { nestedScrollDispatchEffectCompat.onNestedScrollEvent(it) }
+            }
+
+            // Notify listeners.
+            launch { sessionState.uiStateFlow.collect { listener?.onAceEmbeddedUiState(it) } }
+            launch { sessionState.insightFlow.collect { listener?.onAceEmbeddedInsight(it) } }
+        }
 
         overlapDetectionEffectCompat.onAttachedToWindow()
     }
@@ -833,6 +861,17 @@ class AceEmbeddedSurfaceViewCompat : FrameLayout, NestedScrollingChild3 {
         fun onAceEmbeddedInsight(insight: ContextInsight) = Unit
     }
 
+    /** Callback invoked when the ACE embedded session receives a server-side close. */
+    fun interface OnServerSideCloseCallback {
+        /**
+         * Called when the remote service initiates a server-side close.
+         *
+         * @param onReady A callback that the client MUST invoke when their exit animation or
+         *   clean-up is finished, in order to close the session.
+         */
+        fun onServerSideClose(onReady: () -> Unit)
+    }
+
     /**
      * Represents an abstraction around some kind of effect or behavior. Mainly for readability and
      * clarity.
@@ -882,7 +921,8 @@ class AceEmbeddedSurfaceViewCompat : FrameLayout, NestedScrollingChild3 {
                 // SurfaceView has a
                 // z-order of [Behind].
                 backgroundPaint.color = view.backgroundSurfaceColor
-                backgroundPaint.alpha = (alpha * 255).toInt()
+                backgroundPaint.alpha =
+                    (alpha * Color.alpha(view.backgroundSurfaceColor)).toInt().coerceIn(0, 255)
 
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
             }
@@ -891,5 +931,9 @@ class AceEmbeddedSurfaceViewCompat : FrameLayout, NestedScrollingChild3 {
 
     companion object {
         internal const val TAG = "AceEmbeddedSurfaceViewCompat"
+
+        private fun createMainDispatcher(): CoroutineContext {
+            return HandlerCompat.createAsync(Looper.getMainLooper()).asCoroutineDispatcher()
+        }
     }
 }

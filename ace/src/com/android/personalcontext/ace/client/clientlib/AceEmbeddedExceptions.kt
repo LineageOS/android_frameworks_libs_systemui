@@ -15,18 +15,24 @@
  */
 package com.android.personalcontext.ace.client.clientlib
 
-import android.service.personalcontext.embedded.InsightSurfaceSession
+import kotlinx.coroutines.CancellationException
 
 /**
  * When the server wants to close an open session, it will send the client a
  * [com.android.personalcontext.ace.client.prototype.serversideclose.ServerSideCloseInsight].
  */
-data class ServerSideCloseException(val session: InsightSurfaceSession) :
-    Exception("Session was server-side closed: $session")
+class ServerSideCloseException : CancellationException("Session was server-side closed.")
 
-/**
- * When the server encounters an error, possibly before the session is created, it will signal the
- * [android.service.personalcontext.embedded.InsightSurfaceClient.ClientCallback.onError] callback.
- */
+/** When the client wants to close an open session. */
+class ClientSideCloseException : CancellationException("Session was client-side closed.")
+
+/** When the client wants to close an open session, with the intention of re-opening the session. */
+class ClientSideCancelException : CancellationException("Session was client-side cancelled.")
+
+/** When we receive a server error via the onError callback before the session has been created. */
+class SessionNotAvailableException(override val cause: Exception) :
+    Exception("Session encountered error before SurfacePackage was received", cause)
+
+/** When we receive a server error via the onError callback after the session had been created. */
 data class SessionErrorException(override val cause: Exception) :
-    Exception("Session encountered error: $cause", cause)
+    Exception("Session encountered error", cause)

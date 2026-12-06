@@ -20,6 +20,7 @@ import android.service.personalcontext.insight.ContextInsight
 import android.view.SurfaceControlViewHost.SurfacePackage
 import android.view.SurfaceView
 import androidx.annotation.UiThread
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -89,10 +90,11 @@ interface AceEmbeddedProvider {
      * * The [session] block throws an exception.
      *
      * @param context The client app's local context.
+     * @param inputs The inputs to use to connect to an embedded session.
+     * @param embeddedSessionUuid The unique identifier to use for this embedded session.
      * @param onSizeChange Signals that the remote UI has changed in dimensions. Respects the
      *   [AceEmbeddedMeasureSpec] in the request.
-     * @param onInsight Signals that the user has clicked on the embedded ACE ui and consented to
-     *   data egress.
+     * @param onInsight Signals that some data or signal is egressed from the embedded session.
      * @param session Invoked when the embedded ACE session has been created, and provides a
      *   [SurfacePackage] for the client app's [SurfaceView.setChildSurfacePackage]. This function
      *   is scoped to [AceEmbeddedSessionScope] for making requests on the session and doing other
@@ -106,6 +108,7 @@ interface AceEmbeddedProvider {
     suspend fun connect(
         context: Context,
         inputs: AceEmbeddedInputs,
+        embeddedSessionUuid: UUID = UUID.randomUUID(),
         onSizeChange: (AceEmbeddedUiSize) -> Unit = {},
         onInsight: (ContextInsight) -> Unit = {},
         session: suspend AceEmbeddedSessionScope.(SurfacePackage) -> Nothing,

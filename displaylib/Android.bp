@@ -18,12 +18,16 @@ package {
 
 java_library {
     name: "displaylib",
+    strict_deps: "error",
     static_libs: [
         "kotlinx_coroutines_android",
+        "kotlinx_coroutines",
         "dagger2",
         "jsr330",
         "//frameworks/libs/systemui:tracinglib-platform",
+        "androidx.compose.runtime_runtime",
     ],
     plugins: ["dagger2-compiler"],
+    enable_ksp: true,
     srcs: ["src/**/*.kt"],
 }

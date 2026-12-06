@@ -21,7 +21,7 @@ package com.android.test.tracing.coroutines
 import android.platform.test.flag.junit.SetFlagsRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.app.tracing.coroutines.COROUTINE_EXECUTION
-import com.android.app.tracing.coroutines.createCoroutineTracingContext
+import com.android.app.tracing.coroutines.TraceContextElement
 import com.android.app.tracing.coroutines.traceThreadLocal
 import com.android.test.tracing.coroutines.util.FakeTraceState
 import com.android.test.tracing.coroutines.util.FakeTraceState.getOpenTraceSectionsOnCurrentThread
@@ -30,6 +30,7 @@ import java.io.PrintWriter
 import java.io.StringWriter
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -104,18 +105,21 @@ abstract class TestBase {
      * [CoroutineDispatcher] it will be overwritten.
      */
     open val extraContext: CoroutineContext by lazy {
-        createCoroutineTracingContext("main", testMode = true)
+        TraceContextElement.createTestContext("main")
     }
 
     @Before
     fun setup() {
         ShadowSystemProperties.reset()
         ShadowSystemProperties.override("persist.debug.coroutine_tracing", "true")
-        ShadowSystemProperties.override("persist.debug.coroutine_tracing.walk_stack", "false")
         ShadowSystemProperties.override(
             "persist.debug.coroutine_tracing.count_continuations",
             "false",
         )
+        ShadowSystemProperties.override("persist.debug.coroutine_tracing.inherit_slices", "false")
+
+        ShadowSystemProperties.override("persist.debug.coroutine_tracing.callstack", "none")
+        ShadowSystemProperties.override("persist.debug.coroutine_tracing.flow_values", "false")
 
         FakeTraceState.isTracingEnabled = true
         FakeTraceState.clearAll()
@@ -198,7 +202,7 @@ abstract class TestBase {
      */
     protected suspend fun expectD(vararg expectedOpenTraceSections: String) {
         expect(*expectedOpenTraceSections)
-        delay(1)
+        delay(1.milliseconds)
         expect(*expectedOpenTraceSections)
     }
 
@@ -269,6 +273,8 @@ abstract class TestBase {
         }
     }
 
+    // inline to make the stack trace more readable when the test fails
+    @Suppress("NOTHING_TO_INLINE")
     private inline fun throwError(status: TraceStatus) {
         if (status is TraceError) {
             assertionErrors += InvalidTraceStateException(status.message)
@@ -404,10 +410,10 @@ abstract class TestBase {
 
 private fun String.getTracedName(): String =
     if (startsWith(COROUTINE_EXECUTION))
-    // For strings like "coroutine execution;scope-name;c=1234;p=5678", extract:
+    // For strings like "coroutine execution;scope-name", extract:
     // "scope-name"
-    substringAfter(";").substringBefore(";")
-    else substringBefore(";")
+    substringAfter(";")
+    else this
 
 private const val INVALID_EVENT = -1
 

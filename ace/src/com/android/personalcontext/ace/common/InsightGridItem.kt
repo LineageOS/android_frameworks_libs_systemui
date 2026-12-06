@@ -25,16 +25,43 @@ import android.service.personalcontext.insight.ContextInsight
  * @property insight The [android.service.personalcontext.insight.ContextInsight] to display.
  * @property span The number of columns this item should span in the grid.
  */
-data class InsightGridItem(val insight: ContextInsight, val span: Int) {
+data class InsightGridItem(val insight: ContextInsight, val span: Span) {
+
+  enum class Span(val value: Int) {
+    /** A small span, the smallest possible unit. */
+    SMALL(2),
+
+    /** A half span, typically taking up half of the row. */
+    HALF(3),
+
+    /** A medium span. */
+    MEDIUM(4),
+
+    /** A large span, typically taking up the entire row */
+    LARGE(6);
+
+    operator fun plus(other: Int): Int = this.value + other
+
+    operator fun times(other: Int): Int = this.value * other
+
+    operator fun div(other: Int): Int = this.value / other
+
+    operator fun minus(other: Int): Int = this.value - other
+
+    val floatValue = value.toFloat()
 
     companion object {
-        /** A small span, the smallest possible unit. */
-        const val SMALL = 2
-        /** A half span, typically taking up half of the row. */
-        const val HALF = 3
-        /** A medium span. */
-        const val MEDIUM = 4
-        /** A large span, typically taking up the entire row */
-        const val LARGE = 6
+
+      /** Converts from an [Int] to a [Span]. Used during deserialization only. */
+      fun deserializeFromInt(value: Int): Span? = entries.find { it.value == value }
+
+      operator fun Int.plus(other: Span): Int = this + other.value
+
+      operator fun Int.times(other: Span): Int = this * other.value
+
+      operator fun Int.div(other: Span): Int = this / other.value
+
+      operator fun Int.minus(other: Span): Int = this - other.value
     }
+  }
 }

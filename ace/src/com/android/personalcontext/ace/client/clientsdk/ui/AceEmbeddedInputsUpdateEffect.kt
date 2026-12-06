@@ -15,6 +15,7 @@
  */
 package com.android.personalcontext.ace.client.clientsdk.ui
 
+import android.content.res.Configuration
 import android.service.personalcontext.hint.ContextHint
 import android.util.Log
 import androidx.annotation.StyleRes
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.toColorLong
 import androidx.compose.ui.unit.Constraints
 import androidx.core.graphics.toColor
 import androidx.core.view.ViewCompat.ScrollAxis
+import com.android.personalcontext.ace.client.clientlib.AceEmbeddedInputs
 import com.android.personalcontext.ace.client.clientlib.atMost
 import com.android.personalcontext.ace.client.clientlib.exactly
 import com.android.personalcontext.ace.client.clientlib.unspecified
@@ -47,6 +49,7 @@ internal fun AceEmbeddedInputsUpdateEffect(
     nestedScrollAxisLocked: Boolean,
     shouldBlur: Boolean,
     @StyleRes themeResourceId: Int,
+    configuration: Configuration,
     onInputsUpdated: () -> Unit,
 ) {
     BoxWithConstraints(modifier = modifier) {
@@ -60,20 +63,24 @@ internal fun AceEmbeddedInputsUpdateEffect(
             nestedScrollAxisLocked,
             shouldBlur,
             themeResourceId,
+            configuration,
         ) {
             Log.v(
                 TAG,
-                "AceEmbeddedInputsUpdateEffect hints: $hints, constraints: $constraints, backgroundColor: $backgroundColor, nestedScrollAxes: $nestedScrollAxes, nestedScrollAxisLocked: $nestedScrollAxisLocked,  shouldBlur: $shouldBlur, themeResourceId: $themeResourceId",
+                "AceEmbeddedInputsUpdateEffect hints: $hints, constraints: $constraints, backgroundColor: $backgroundColor, nestedScrollAxes: $nestedScrollAxes, nestedScrollAxisLocked: $nestedScrollAxisLocked, shouldBlur: $shouldBlur, themeResourceId: $themeResourceId, configuration: ${configuration.let(System::identityHashCode)}",
             )
             sessionState.update(
-                hints = hints,
-                width = constraints.widthMeasureSpec,
-                height = constraints.heightMeasureSpec,
-                backgroundColor = backgroundColor.toColorLong().toColor(),
-                nestedScrollAxes = nestedScrollAxes,
-                nestedScrollAxisLocked = nestedScrollAxisLocked,
-                shouldBlur = shouldBlur,
-                themeResourceId = themeResourceId,
+                AceEmbeddedInputs(
+                    hints = hints,
+                    width = constraints.widthMeasureSpec,
+                    height = constraints.heightMeasureSpec,
+                    backgroundColor = backgroundColor.toColorLong().toColor(),
+                    nestedScrollAxes = nestedScrollAxes,
+                    nestedScrollAxisLocked = nestedScrollAxisLocked,
+                    shouldBlur = shouldBlur,
+                    themeResourceId = themeResourceId,
+                    configuration = configuration,
+                )
             )
             onInputsUpdated()
         }

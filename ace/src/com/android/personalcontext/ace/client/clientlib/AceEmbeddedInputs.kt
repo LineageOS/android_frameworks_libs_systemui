@@ -15,6 +15,7 @@
  */
 package com.android.personalcontext.ace.client.clientlib
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.service.personalcontext.hint.ContextHint
 import androidx.annotation.StyleRes
@@ -22,6 +23,8 @@ import androidx.core.graphics.toColor
 import androidx.core.view.ViewCompat.SCROLL_AXIS_HORIZONTAL
 import androidx.core.view.ViewCompat.SCROLL_AXIS_VERTICAL
 import androidx.core.view.ViewCompat.ScrollAxis
+import com.android.personalcontext.ace.client.prototype.PrototypeHintUtils.toPrototypeHint
+import com.android.personalcontext.ace.common.PrettyPrintUtils.toPrettyPrint
 
 /**
  * Inputs for an ACE Embedded UI session.
@@ -45,6 +48,8 @@ import androidx.core.view.ViewCompat.ScrollAxis
  * @param themeResourceId The custom [android.R.styleable#PersonalContextTheme] to be passed to a
  *   connected visualizer. A visualizer can use this name to look up the theme resource in the
  *   client's resources, which can then be used when creating an embedded surface for the client.
+ * @param configuration The active configuration of the client's resources context (e.g. for
+ *   light/dark mode).
  */
 data class AceEmbeddedInputs(
     val hints: Set<ContextHint>,
@@ -55,22 +60,30 @@ data class AceEmbeddedInputs(
     val nestedScrollAxisLocked: Boolean,
     val shouldBlur: Boolean,
     @param:StyleRes val themeResourceId: Int,
+    val configuration: Configuration? = null,
 ) {
     override fun toString(): String {
+        val hintTypes = hints.toPrettyPrint { it.toPrototypeHint()?.id?.typeName }
+
         return "AceEmbeddedInputs(" +
-            "hints=[${hints.size} items redacted], " +
+            "hints=($hintTypes), " +
             "width=$width, " +
             "height=$height, " +
             "backgroundColor=$backgroundColor, " +
             "nestedScrollAxes=$nestedScrollAxes, " +
             "nestedScrollAxisLocked=$nestedScrollAxisLocked, " +
             "shouldBlur=$shouldBlur, " +
-            "themeResourceId=$themeResourceId" +
+            "themeResourceId=$themeResourceId, " +
+            "configuration=${configuration?.let(System::identityHashCode)}, " +
             ")"
     }
 }
 
-/** Builder function for the bare minmum */
+/**
+ * Builder function for the bare minimum inputs.
+ *
+ * This is designed to query for the presence of remote data, but will not actually render anything.
+ */
 fun AceEmbeddedBasicInputs(hints: Set<ContextHint>) =
     AceEmbeddedInputs(
         hints = hints,

@@ -64,10 +64,12 @@ abstract class PrototypeHint(val id: PrototypeHintId, val creator: Creator) {
  * @property uid A unique positive value for each entry that should not change after creation.
  * @property typeName The class name of the prototype, may be used by OSI for comparison.
  */
-// Next ID: 12
+// Next ID: 24
 enum class PrototypeHintId(@field:IntRange(from = 1) val uid: Int, val typeName: String) {
     ExampleEmbeddedHintId(1, "ExampleEmbeddedHint"),
     WeatherHintId(2, "WeatherHint"),
+    AaCardMetadataHintId(3, "AaCardMetadataHint"),
+    @Deprecated(level = DeprecationLevel.ERROR, message = "Use ClientActionInsight instead.")
     DialerClickEventHintId(4, "DialerClickEventHint"),
     CrossDeviceIntentHintId(5, "CrossDeviceIntentHint"),
     RichCardHintId(6, "RichCardHint"),
@@ -76,4 +78,16 @@ enum class PrototypeHintId(@field:IntRange(from = 1) val uid: Int, val typeName:
     EntityTypeHintId(9, "EntityTypeHint"),
     ClientSignalHintId(10, "ClientSignalHint"),
     VisualMetadataHintId(11, "VisualMetadataHint"),
+    RenderTokenHintId(12, "RenderTokenHint"),
+    DoNotRepublishHintId(13, "DoNotRepublishHint"),
+    LookupHintId(14, "LookupHint"),
+    ThemeHintId(15, "ThemeHint"),
+    DialerMetadataHintId(16, "DialerMetadataHint"),
+    MessageMetadataHintId(17, "MessageMetadataHint"),
+    GboardHintId(18, "GboardHint"),
+    RichCardErrorHintId(19, "RichCardErrorHint"),
+    BlueflaxMetadataHintId(20, "BlueflaxMetadataHint"),
+    KeyEventHintId(21, "KeyEventHint"),
+    AppLifecycleHintId(22, "AppLifecycleHint"),
+    EmbeddedSessionHintId(23, "EmbeddedSessionHint"),
 }
